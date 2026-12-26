@@ -3,8 +3,8 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const DAY=86400000, day=s=>Date.parse(s+'T00:00:00Z'), add=(s,n)=>new Date(day(s)+n*DAY).toISOString().slice(0,10);
 const today=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const g=t=>p.find(x=>x.type===t).value;return g('year')+'-'+g('month')+'-'+g('day')};
-let state, page='overview', calendarStart=today(), calendarDays=14, timelineMode='chart', selectedChartDay=today(), modalHandler, matchTimer, matchVersion=0;
-const navItems=[['overview','总览大屏'],['calendar','房态日历'],['request','申请住宿'],['requests','申请审核'],['queue','房源排队'],['alerts','预警中心'],['bookings','入住记录'],['reports','日报与报表'],['transfer','批量导入导出'],['resources','资源设置'],['notifications','推送设置']];
+let state, page='overview', calendarStart=today(), calendarDays=14, timelineMode='chart', selectedChartDay=today(), calendarApartment='', modalHandler, matchTimer, matchVersion=0;
+const navItems=[['overview','总览大屏'],['calendar','房间入住日历'],['request','申请住宿'],['requests','申请审核'],['queue','房源排队'],['alerts','预警中心'],['bookings','入住记录'],['reports','日报与报表'],['transfer','批量导入导出'],['resources','资源设置'],['notifications','推送设置']];
 const paths={
  overview:'M3 3h8v8H3z M14 3h7v5h-7z M14 11h7v10h-7z M3 14h8v7H3z',
  calendar:'M4 6h16v15H4z M8 3v6 M16 3v6 M4 11h16',
@@ -48,19 +48,49 @@ async function api(path,data){const r=await fetch(path,data===undefined?{}:{meth
 async function action(type,payload){state=await api('/api/action',{type,payload});closeModal();render();toast('操作已保存')}
 function navigate(p){page=p;render();window.scrollTo({top:0,behavior:'smooth'});}
 const timelineLabels={checked:'已占用',confirmed:'已预订',free:'可用',blocked:'停用'};
+function calendarApartments(){return state.apartments.filter(a=>!calendarApartment||a.id===calendarApartment);}
+function calendarRooms(){return calendarApartments().flatMap(a=>state.rooms.filter(r=>r.apartmentId===a.id));}
+function countsForRooms(rooms,date){
+ return TimelineData.dailyTotals(rooms.map(r=>[roomStatus(r.id,date)]),1)[0];
+}
+function statusGradient(c,total){
+ if(!total)return '#254557';
+ let at=0;return 'conic-gradient('+TimelineData.kinds.map(k=>{
+  const start=at;at+=c[k]/total*100;return 'var(--room-'+k+') '+start+'% '+at+'%';
+ }).join(',')+')';
+}
+function dailySummary(date){
+ const rooms=calendarRooms(),counts=countsForRooms(rooms,date),total=rooms.length;
+ const percent=total?Math.round(counts.checked/total*100):0;
+ const dayName=['日','一','二','三','四','五','六'][new Date(day(date)).getUTCDay()];
+ const legend=TimelineData.kinds.map(k=>'<div class="summary-key '+k+'"><i></i><span>'+timelineLabels[k]+'</span><b>'+counts[k]+'</b></div>').join('');
+ const apartments=state.apartments.map(a=>{
+  const rs=state.rooms.filter(r=>r.apartmentId===a.id),c=countsForRooms(rs,date),n=rs.length;
+  const bars=TimelineData.kinds.map(k=>'<i class="'+k+'" style="width:'+(n?c[k]/n*100:0)+'%"></i>').join('');
+  return '<button class="apartment-summary '+(calendarApartment===a.id?'selected':'')+'" data-act="calendar-apartment" data-id="'+esc(a.id)+'" aria-pressed="'+(calendarApartment===a.id)+'">'+
+   '<span class="apartment-summary-head"><b>'+esc(a.name)+'</b><small>'+c.free+' / '+n+' 间可用</small></span><span class="apartment-stack">'+bars+'</span>'+
+   '<span class="apartment-caption">已占用 '+c.checked+' · 已预订 '+c.confirmed+' · 停用 '+c.blocked+'</span></button>';
+ }).join('');
+ const overdue=date===today()?rooms.filter(r=>{const z=roomStatus(r.id,date);return z.kind==='checked'&&z.booking?.end&&z.booking.end<date;}).length:0;
+ return '<div class="daily-summary"><div class="daily-summary-head"><div><span class="eyebrow">入住情况汇总</span><h3>'+date+' · 周'+dayName+'</h3></div>'+
+  '<div class="summary-scope-group"><span class="summary-scope">'+esc(calendarApartment?apt(calendarApartment)?.name:'全部公寓')+' · '+total+' 间房</span>'+(calendarApartment?btn('查看全部公寓','calendar-apartment',''):'')+'</div></div>'+
+  '<div class="daily-summary-body"><div class="summary-overview"><div class="summary-ring" style="background:'+statusGradient(counts,total)+'"><div><b>'+percent+'%</b><small>占用率</small></div></div>'+
+  '<div class="summary-keys">'+legend+'</div></div><div class="summary-apartments"><div class="summary-section-label">各公寓分布 · 点击筛选</div><div class="apartment-summaries">'+apartments+'</div></div></div>'+
+  (overdue?'<button class="summary-overdue" data-act="go" data-id="alerts">今日有 '+overdue+' 间超期未退 · 查看预警 →</button>':'')+
+  '<p class="footnote">点击时间线日期同步汇总。可用房间仍需核对入住日期及公寓性别限制。</p></div>';
+}
 function timelineChart(dates){
- const rooms=state.apartments.flatMap(a=>state.rooms.filter(r=>r.apartmentId===a.id));
+ const rooms=calendarRooms();
  const rows=rooms.map(r=>dates.map(d=>roomStatus(r.id,d)));
  const totals=TimelineData.dailyTotals(rows,dates.length);
  const selected=dates.includes(selectedChartDay)?selectedChartDay:dates[0];
- const selectedIndex=dates.indexOf(selected), counts=totals[selectedIndex];
+ 
  const weekdays=['日','一','二','三','四','五','六'];
  const dayName=d=>weekdays[new Date(day(d)).getUTCDay()];
- const stats=TimelineData.kinds.map(k=>'<div class="chart-stat '+k+'"><i></i><span>'+timelineLabels[k]+'</span><strong>'+counts[k]+'</strong></div>').join('');
- const headers=dates.map(d=>'<button class="chart-date '+(d===selected?'selected ':'')+(d===today()?'today':'')+'" data-act="chart-day" data-id="'+d+'" aria-pressed="'+(d===selected)+'" title="查看 '+d+' 房态"><b>'+d.slice(5).replace('-','/')+'</b><small>周'+dayName(d)+'</small></button>').join('');
+ const headers=dates.map(d=>'<button class="chart-date '+(d===selected?'selected ':'')+(d===today()?'today':'')+'" data-act="chart-day" data-id="'+d+'" aria-pressed="'+(d===selected)+'" title="查看 '+d+' 入住汇总"><b>'+d.slice(5).replace('-','/')+'</b><small>周'+dayName(d)+'</small></button>').join('');
  const columns=totals.map((c,i)=>'<button class="chart-column '+(dates[i]===selected?'selected':'')+'" data-act="chart-day" data-id="'+dates[i]+'" aria-label="'+dates[i]+' '+TimelineData.kinds.map(k=>timelineLabels[k]+c[k]).join('，')+'">'+
  '<span class="stack">'+TimelineData.kinds.map(k=>'<i class="'+k+'" style="height:'+((c[k]/Math.max(1,rooms.length))*100)+'%"></i>').join('')+'</span></button>').join('');
- const rowsHtml=state.apartments.map(a=>'<div class="chart-group"><div class="chart-group-label">'+esc(a.name)+'</div></div>'+
+ const rowsHtml=calendarApartments().map(a=>'<div class="chart-group"><div class="chart-group-label">'+esc(a.name)+'</div></div>'+
  state.rooms.filter(r=>r.apartmentId===a.id).map(r=>{
   const row=rows[rooms.indexOf(r)];
   const bars=TimelineData.groupRuns(row).map(run=>{
@@ -68,12 +98,12 @@ function timelineChart(dates){
    const label=timelineLabels[z.kind]+(z.booking?' · '+z.booking.name:'');
    return '<button class="chart-bar '+z.kind+'" style="left:'+(run.start/dates.length*100)+'%;width:'+(run.length/dates.length*100)+'%" data-act="chart-detail" data-id="'+esc(r.id+'|'+start)+'" title="'+esc(r.name+' · '+start+' 至 '+end+' · '+label)+'" aria-label="'+esc(r.name+' '+start+' 至 '+end+' '+label)+'"><span>'+esc(label)+'</span></button>';
   }).join('');
-  const todayIndex=dates.indexOf(today());
+  const todayIndex=dates.indexOf(today()),selectedIndex=dates.indexOf(selected);
   return '<div class="chart-row"><div class="chart-room"><b>'+esc(r.name)+'</b><small>'+esc(r.type)+'</small></div><div class="chart-track">'+bars+
+   (selectedIndex>=0?'<i class="chart-selected-column" style="left:'+(selectedIndex/dates.length*100)+'%;width:'+(100/dates.length)+'%"></i>':'')+
    (todayIndex>=0?'<i class="chart-today-line" style="left:'+(todayIndex/dates.length*100)+'%"></i>':'')+'</div></div>';
  }).join('')).join('');
- return '<div class="chart-summary"><div><span class="eyebrow">每日房态</span><b>'+selected+' · 周'+dayName(selected)+'</b></div><div class="chart-stats">'+stats+'</div></div>'+
- '<div class="chart-scroll" tabindex="0" aria-label="房态图表，可横向滚动"><div class="chart-canvas" style="--days:'+dates.length+';--chart-min:'+(112+dates.length*44)+'px">'+
+ return  '<div class="chart-scroll" tabindex="0" aria-label="入住时间图，可横向滚动"><div class="chart-canvas" style="--days:'+dates.length+';--chart-min:'+(112+dates.length*44)+'px">'+
  '<div class="chart-header"><div class="chart-room chart-corner">房间 / 日期</div><div class="chart-dates">'+headers+'</div></div>'+
  '<div class="chart-activity"><div class="chart-room"><b>每日分布</b><small>房间状态</small></div><div class="chart-columns">'+columns+'</div></div>'+rowsHtml+'</div></div>'+
  '<p class="footnote">点击日期查看当天汇总，点击色条查看房间时段。色条按实际房态连续合并，退房日可交接。</p>';
@@ -85,17 +115,19 @@ function chartDetail(id){
  const runs=TimelineData.groupRuns(dates.map(d=>roomStatus(rid,d)));
  const run=runs.find(x=>x.start===index);if(!run)return;
  const z=run.status,end=add(start,run.length);
- openModal(r.name+' · 房态详情','<div class="item"><div class="item-top"><b>'+esc(apt(r.apartmentId)?.name)+' · '+esc(r.type)+'</b>'+badge(timelineLabels[z.kind],z.kind)+'</div><p>图表时段 '+esc(start)+' 至 '+esc(end)+'（不含结束日）</p>'+
+ openModal(r.name+' · 入住详情','<div class="item"><div class="item-top"><b>'+esc(apt(r.apartmentId)?.name)+' · '+esc(r.type)+'</b>'+badge(timelineLabels[z.kind],z.kind)+'</div><p>图表时段 '+esc(start)+' 至 '+esc(end)+'（不含结束日）</p>'+
  (z.booking?'<p>入住人员 '+esc(z.booking.name)+'</p><p>登记时间 '+esc(z.booking.start)+' 至 '+esc(z.booking.end||'长期')+'</p>':'')+'</div><p class="footnote">时段按当前图表范围显示。</p>');
 }
 function timeline(){
  const dates=Array.from({length:calendarDays},(_,i)=>add(calendarStart,i));
- const table='<div class="scroll"><table class="timeline"><thead><tr><th>房间</th>'+dates.map(d=>'<th>'+d.slice(5).replace('-','/')+'</th>').join('')+'</tr></thead><tbody>'+
- state.rooms.map(r=>'<tr><td>'+esc(r.name)+'</td>'+dates.map(d=>{const s=roomStatus(r.id,d);return '<td class="'+({checked:'occupied',confirmed:'reserved',free:'empty',blocked:'blocked'}[s.kind])+'" title="'+esc(d+' '+r.name+' '+s.label)+'">'+({checked:'住',confirmed:'订',free:'空',blocked:'停'}[s.kind])+'</td>'}).join('')+'</tr>').join('')+'</tbody></table></div>';
+ if(!dates.includes(selectedChartDay))selectedChartDay=dates[0];
+ if(calendarApartment&&!state.apartments.some(a=>a.id===calendarApartment))calendarApartment='';
+ const table='<div class="scroll"><table class="timeline"><thead><tr><th>房间</th>'+dates.map(d=>'<th><button class="table-date '+(d===selectedChartDay?'selected':'')+'" data-act="chart-day" data-id="'+d+'">'+d.slice(5).replace('-','/')+'</button></th>').join('')+'</tr></thead><tbody>'+
+ calendarRooms().map(r=>'<tr><td>'+esc(r.name)+'</td>'+dates.map(d=>{const s=roomStatus(r.id,d);return '<td class="'+({checked:'occupied',confirmed:'reserved',free:'empty',blocked:'blocked'}[s.kind])+'" title="'+esc(d+' '+r.name+' '+s.label)+'">'+({checked:'住',confirmed:'订',free:'空',blocked:'停'}[s.kind])+'</td>'}).join('')+'</tr>').join('')+'</tbody></table></div>';
  return '<div class="toolbar timeline-tools">'+btn('‹ 上段','cal-prev')+'<input aria-label="起始日期" id="calDate" type="date" value="'+calendarStart+'">'+btn('下段 ›','cal-next')+btn('今天','cal-today')+
  '<div class="tabs">'+[7,14,30].map(n=>'<button class="btn '+(n===calendarDays?'active':'')+'" data-act="cal-days" data-id="'+n+'">'+n+'天</button>').join('')+'</div>'+
  '<div class="tabs timeline-switch">'+[['chart','图表'],['table','表格']].map(([v,l])=>'<button class="btn '+(timelineMode===v?'active':'')+'" data-act="chart-mode" data-id="'+v+'" aria-pressed="'+(timelineMode===v)+'">'+l+'</button>').join('')+'</div></div>'+
- (timelineMode==='chart'?timelineChart(dates):table)+
+ dailySummary(selectedChartDay)+(timelineMode==='chart'?timelineChart(dates):table)+
  '<div class="legend timeline-legend"><span style="--c:#56dfb6">可用</span><span style="--c:#58b7f2">已占用</span><span style="--c:#ffc36c">已预订</span><span style="--c:#ff747c">停用</span></div>';
 }
 function apartmentGender(id,d){const genders=[...new Set(state.bookings.filter(b=>room(b.roomId)?.apartmentId===id&&segments(b).some(([s,e])=>s<=d&&d<e)).map(b=>b.gender))];return genders.length===1?genders[0]+'士住宿':genders.length?'需协调':'当前无性别占用限制';}
@@ -108,9 +140,9 @@ function overview(){
  const alertList=warnings.length?warnings.slice(0,5).map(b=>'<button class="alert-row '+(b.days<0?'urgent':'')+'" data-act="go" data-id="alerts"><span class="alert-mark">'+(b.days<0?'!':'◷')+'</span><span><b>'+esc(room(b.roomId)?.name)+' · '+esc(b.name)+'</b><small>'+(b.days<0?'超期 '+(-b.days)+' 天':b.days===0?'今日到期':b.days+' 天后到期')+' · '+esc(b.end)+'</small></span></button>').join(''):'<div class="empty-state">暂无到期预警</div>';
  const arrivals=state.bookings.filter(b=>['confirmed','checked'].includes(b.status)&&b.start>=t&&b.start<=add(t,7)).sort((a,b)=>a.start.localeCompare(b.start));
  return '<div class="command-hero"><div class="hero-copy"><span class="eyebrow">RESOURCE SITUATION / MY</span><h2>马来西亚住宿资源态势</h2><p>'+t+' · 资源、预警与人员安排实时汇总</p><div class="actions">'+btn('＋ 申请住宿','new-request','','primary')+btn('查询空房','match')+btn('大屏模式','screen')+'</div></div><div class="gauge" style="--rate:'+rate+'%"><div><strong>'+rate+'<em>%</em></strong><small>房间占用率</small></div></div></div>'+
- (m.overdue?'<button class="critical-banner" data-act="go" data-id="alerts"><span>!</span><b>超期未退 '+m.overdue+' 间</b><small>房间持续占用，请优先确认退房或延期</small><strong>查看预警 →</strong></button>':'')+'<div class="kpi-grid">'+cards+'</div><div class="command-grid">'+section('公寓资源矩阵','今日房态 · 点击上方指标进入对应管理页面',matrix)+section('到期预警','需优先处理超期与临近到期',alertList,btn('查看全部','go','alerts'))+'</div>'+
+ (m.overdue?'<button class="critical-banner" data-act="go" data-id="alerts"><span>!</span><b>超期未退 '+m.overdue+' 间</b><small>房间持续占用，请优先确认退房或延期</small><strong>查看预警 →</strong></button>':'')+'<div class="kpi-grid">'+cards+'</div><div class="command-grid">'+section('公寓资源矩阵','今日入住情况 · 点击上方指标进入对应管理页面',matrix)+section('到期预警','需优先处理超期与临近到期',alertList,btn('查看全部','go','alerts'))+'</div>'+
  section('近期入住安排','未来 7 天已确认的入住安排',arrivals.length?'<div class="arrival-grid">'+arrivals.map(b=>'<div class="arrival"><span class="eyebrow">'+esc(b.start)+'</span><b>'+esc(b.name)+'</b><small>'+esc(room(b.roomId)?.name)+' · '+esc(b.gender)+'</small></div>').join('')+'</div>':'<div class="empty-state">未来 7 天暂无已确认入住</div>',btn('排队 '+m.queued+' 人','go','queue'))+
- section('房态时间轴','入住日计入，退房日可交接；超期未退持续占用',timeline(),btn('完整日历','go','calendar'));
+ section('房间入住时间线','入住日计入，退房日可交接；超期未退持续占用',timeline(),btn('完整日历','go','calendar'));
 }
 function requests(){
  const labels={pending:'待审核',queued:'排队中',approved:'已批准',rejected:'已拒绝',cancelled:'已取消',expired:'已过期'};
@@ -141,7 +173,7 @@ function render(){
  $('#nav').innerHTML=navItems.map(([p,l])=>'<button class="nav-btn '+(page===p?'active':'')+'" data-act="go" data-id="'+p+'">'+icon(p)+'<span>'+l+'</span>'+(p==='alerts'&&state.summary.overdue?'<i class="nav-alert"></i>':'')+'</button>').join('');
  $('#title').textContent=page==='overview'?'住宿指挥中心':navItems.find(x=>x[0]===page)?.[1]||'住宿指挥中心';
  if(page==='request'){page='overview';render();requestForm();return;}
- const pages={overview,calendar:()=>section('房间使用日历','按日期查看可用、预订、入住和停用状态',timeline(),btn('查询空房','match')),requests,bookings,resources,queue:queuePage,alerts:alertsPage,reports:reportsPage,transfer:transferPage,notifications:notificationsPage};
+ const pages={overview,calendar:()=>section('房间入住日历','按日期查看可用、预订、入住和停用状态',timeline(),btn('查询空房','match')),requests,bookings,resources,queue:queuePage,alerts:alertsPage,reports:reportsPage,transfer:transferPage,notifications:notificationsPage};
  const oldScroll=$('.chart-scroll')?.scrollLeft||0;
  $('#content').innerHTML=(pages[page]||overview)();
  const newScroll=$('.chart-scroll');if(newScroll)newScroll.scrollLeft=oldScroll;
@@ -206,6 +238,7 @@ async function handle(act,id){
  case 'import':return importForm();
  case 'new-request':return requestForm();
  case 'match':return matchForm();
+ case 'calendar-apartment':calendarApartment=calendarApartment===id?'':id;return render();
  case 'chart-mode':timelineMode=id;return render();
  case 'chart-day':selectedChartDay=id;return render();
  case 'chart-detail':return chartDetail(id);
