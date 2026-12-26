@@ -38,11 +38,11 @@ test('预警设置与推送去重',()=>{
  assert.equal(o.jobs(s,date(0),10,{email:true}).length,0);
  assert.throws(()=>o.operate(s,{type:'settings',payload:{leadDays:3}}),/天数/);
 });
-test('推送适配使用模拟服务',async()=>{
- assert.deepEqual(n.readiness({}),{email:false,wecom:false});
- let captured;await n.send({channel:'wecom',kind:'alert',text:'测试'},d.seed(),{WECOM_WEBHOOK_URL:'mock'},async(url,opts)=>{captured=JSON.parse(opts.body);return {ok:true,json:async()=>({errcode:0})}});
- assert.equal(captured.text.content,'测试');
- await assert.rejects(()=>n.send({channel:'wecom',text:'测试'},d.seed(),{WECOM_WEBHOOK_URL:'mock'},async()=>({ok:true,json:async()=>({errcode:1})})),/错误码/);
+test('邮件推送适配使用模拟服务',async()=>{
+ assert.deepEqual(n.readiness({}),{email:false});
+ let captured;await n.send({channel:'email',kind:'alert',text:'测试'}, {...d.seed(),settings:{recipients:'admin@example.com'}},{RESEND_API_KEY:'mock',MAIL_FROM:'test@example.com'},async(url,opts)=>{captured=JSON.parse(opts.body);return {ok:true}});
+ assert.equal(captured.text,'测试');assert.deepEqual(captured.to,['admin@example.com']);
+ await assert.rejects(()=>n.send({channel:'email',text:'测试'},d.seed(),{RESEND_API_KEY:'mock',MAIL_FROM:'test@example.com'},async()=>({ok:false,status:429})),/429/);
 });
 test('过期排队退出并保留历史，取消申请可追溯',()=>{
  const s=d.seed();s.requests.find(q=>q.id==='q2').start=date(-1);

@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 test('HTTP 导入导出、共享状态与实时事件',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'residence-test-'));
  const env={...process.env,PORT:'0',HOST:'127.0.0.1',DATA_DIR:dir};
- delete env.RESEND_API_KEY;delete env.MAIL_FROM;delete env.WECOM_WEBHOOK_URL;
+ delete env.RESEND_API_KEY;delete env.MAIL_FROM;delete env.DATABASE_URL;delete env.REQUIRE_DATABASE;
  const child=spawn(process.execPath,['server.js'],{cwd:__dirname,env,stdio:['ignore','pipe','pipe']});
  let reader;
  try{
@@ -24,7 +24,7 @@ test('HTTP 导入导出、共享状态与实时事件',async()=>{
 test('空台账初始化、重启持久化与备份',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'residence-persist-'));
  const env={...process.env,PORT:'0',HOST:'127.0.0.1',DATA_DIR:dir,INITIAL_DATA:'empty'};
- delete env.RESEND_API_KEY;delete env.MAIL_FROM;delete env.WECOM_WEBHOOK_URL;
+ delete env.RESEND_API_KEY;delete env.MAIL_FROM;delete env.DATABASE_URL;delete env.REQUIRE_DATABASE;
  let child;
  async function start(){
   child=spawn(process.execPath,['server.js'],{cwd:__dirname,env,stdio:['ignore','pipe','pipe']});

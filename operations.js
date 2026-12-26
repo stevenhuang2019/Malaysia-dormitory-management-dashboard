@@ -1,8 +1,8 @@
 'use strict';
 const {today,add,day,DAY,valid,candidates,apply}=require('./domain');
 const uid=()=>require('node:crypto').randomUUID();
-const defaults={leadDays:2,emailEnabled:false,wecomEnabled:false,recipients:'',digestHour:9};
-function settings(s){return {...defaults,...s.settings};}
+const defaults={leadDays:2,emailEnabled:false,recipients:'',digestHour:9};
+function settings(s){const c=s.settings||{};return {leadDays:c.leadDays??2,emailEnabled:!!c.emailEnabled,recipients:c.recipients||'',digestHour:9};}
 function queuePlan(s){
  const virtual={...s,bookings:[...s.bookings]};
  const plan={};
@@ -64,7 +64,7 @@ function summary(s,date=today()){
 }
 function view(s,channels={}){
  const {reports,...visible}=s;
- return {...visible,reportDates:Object.keys(reports||{}).sort().reverse(),settings:settings(s),queuePlan:queuePlan(s),summary:summary(s),channels, deliveries:(s.deliveries||[]).slice(-30).reverse()};
+ return {...visible,reportDates:Object.keys(reports||{}).sort().reverse(),settings:settings(s),queuePlan:queuePlan(s),summary:summary(s),channels, deliveries:(s.deliveries||[]).filter(d=>d.channel==='email').slice(-30).reverse()};
 }
 function submitRequest(state,p){
  const s=apply(state,{type:'request',payload:p}),q=s.requests.at(-1);
@@ -100,7 +100,7 @@ function operate(state,action){
   const recipients=String(p.recipients||'').trim();
   if(recipients&&recipients.split(/[,;，；\s]+/).some(x=>!/^\S+@[^\s@]+\.[^\s@]+$/.test(x)))throw Error('请输入有效的邮箱地址');
   if(p.emailEnabled&&!recipients)throw Error('启用邮件时需填写收件人');
-  s.settings={leadDays:Number(p.leadDays),emailEnabled:!!p.emailEnabled,wecomEnabled:!!p.wecomEnabled,recipients,digestHour:9};
+  s.settings={leadDays:Number(p.leadDays),emailEnabled:!!p.emailEnabled,recipients,digestHour:9};
  }
  s.logs.unshift({id:uid(),at:new Date().toISOString(),type:action.type,message:({queue:'加入房源排队',dequeue:'移出房源排队',settings:'更新预警与推送设置'})[action.type]});
  return s;
@@ -154,7 +154,7 @@ function notificationText(s,date,kind){
 }
 function jobs(s,date,hour,channels){
  const cfg=settings(s),r=summary(s,date), out=[];
- for(const channel of ['email','wecom']){
+ for(const channel of ['email']){
   if(!cfg[channel+'Enabled']||!channels[channel])continue;
   const delivered=new Set((s.deliveries||[]).filter(d=>d.ok).map(d=>d.key));
   const keys=[];

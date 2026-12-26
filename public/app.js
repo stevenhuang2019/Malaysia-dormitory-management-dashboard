@@ -101,7 +101,7 @@ function render(){
  $('#content').innerHTML=(pages[page]||overview)();
  const cd=$('#calDate');if(cd)cd.onchange=()=>{if(cd.value){calendarStart=cd.value;render()}};
  const rd=$('#reportDate');if(rd)rd.onchange=()=>{const a=$('#reportDownload');a.href='/api/export?kind=report&date='+encodeURIComponent(rd.value)};
- const nf=$('#notifyForm');if(nf)nf.onsubmit=async e=>{e.preventDefault();const p=Object.fromEntries(new FormData(nf));p.emailEnabled=!!p.emailEnabled;p.wecomEnabled=!!p.wecomEnabled;try{await action('settings',p)}catch(err){toast(err.message)}};
+ const nf=$('#notifyForm');if(nf)nf.onsubmit=async e=>{e.preventDefault();const p=Object.fromEntries(new FormData(nf));p.emailEnabled=!!p.emailEnabled;try{await action('settings',p)}catch(err){toast(err.message)}};
 }
 function openModal(title,html,handler){$('#dialogTitle').textContent=title;$('#dialogBody').innerHTML=html;$('#modal').hidden=false;modalHandler=handler;const f=$('#dialogBody form');if(f)f.onsubmit=async e=>{e.preventDefault();const submit=f.querySelector('[type=submit]');if(submit)submit.disabled=true;try{await handler?.(Object.fromEntries(new FormData(f)))}catch(err){toast(err.message)}finally{if(submit)submit.disabled=false}};}
 function closeModal(){if(!$('#modal').hidden){$('#modal').hidden=true;matchVersion++;clearTimeout(matchTimer);}}
@@ -221,12 +221,11 @@ function notificationsPage(){
  const c=state.settings;
  return section('预警与推送配置','定时任务使用马来西亚时间。每日 09:00 发送日报，新增预警每分钟检查。',
  '<form id="notifyForm"><div class="form-grid">'+select('提前预警天数','leadDays',[[1,'1 天'],[2,'2 天']])+field('邮件收件人','recipients','text',c.recipients,false,true)+
- '<label class="check-field"><input type="checkbox" name="emailEnabled" '+(c.emailEnabled?'checked':'')+'>启用邮件推送</label>'+
- '<label class="check-field"><input type="checkbox" name="wecomEnabled" '+(c.wecomEnabled?'checked':'')+'>启用企微群机器人</label></div>'+
- '<div class="notice">邮件服务 '+(state.channels.email?'已配置':'未配置')+' · 企微机器人 '+(state.channels.wecom?'已配置':'未配置')+'。渠道由服务运行环境提供，启用后将向所配置的收件人或群发送房间及汇总信息。</div>'+
+ '<label class="check-field"><input type="checkbox" name="emailEnabled" '+(c.emailEnabled?'checked':'')+'>启用邮件推送</label></div>'+
+ '<div class="notice">邮件服务 '+(state.channels.email?'已配置':'未配置')+'。启用后将向所配置的收件人发送房间及汇总信息。</div>'+
  '<div class="form-actions"><button class="btn primary" type="submit">保存设置</button></div></form>')+
  section('推送记录','显示最近 30 条服务商提交结果，提交成功不代表最终送达',
- state.deliveries.length?state.deliveries.map(d=>'<div class="item"><div class="item-top"><h3>'+esc(d.channel==='email'?'邮件':'企微')+' · '+(d.kind==='digest'?'日报':'预警')+'</h3>'+badge(d.ok?'已提交':'失败',d.ok?'free':'blocked')+'</div><p>'+esc(new Date(d.at).toLocaleString('zh-CN'))+' · '+esc(d.result)+'</p></div>').join(''):'<div class="empty-state">暂无推送记录</div>');
+ state.deliveries.length?state.deliveries.map(d=>'<div class="item"><div class="item-top"><h3>'+esc('邮件')+' · '+(d.kind==='digest'?'日报':'预警')+'</h3>'+badge(d.ok?'已提交':'失败',d.ok?'free':'blocked')+'</div><p>'+esc(new Date(d.at).toLocaleString('zh-CN'))+' · '+esc(d.result)+'</p></div>').join(''):'<div class="empty-state">暂无推送记录</div>');
 }
 function importForm(){
  let csv='';
