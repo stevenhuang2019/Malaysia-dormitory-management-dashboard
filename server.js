@@ -18,7 +18,7 @@ function mutate(fn){
  });
  writes=task.catch(()=>{});return task;
 }
-const staticFiles={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8']};
+const staticFiles={'/timeline.js':['timeline.js','text/javascript; charset=utf-8'],'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8']};
 function json(res,status,obj){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(obj));}
 function download(res,name,body){res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(name)});res.end(body);}
 async function bodyOf(req,limit=20000){let body='';for await(const chunk of req){body+=chunk;if(body.length>limit)throw Error('请求内容过大');}return JSON.parse(body);}
