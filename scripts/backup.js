@@ -1,0 +1,12 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path');
+const source=path.join(process.env.DATA_DIR||path.join(__dirname,'..','data'),'state.json');
+const targetDir=process.argv[2]||path.join(__dirname,'..','backups');
+const raw=fs.readFileSync(source);
+const s=JSON.parse(raw);
+if(!Array.isArray(s.rooms)||!Array.isArray(s.bookings)||!Array.isArray(s.requests))throw Error('数据格式不完整');
+fs.mkdirSync(targetDir,{recursive:true});
+const name='state-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';
+const dest=path.join(targetDir,name);
+fs.writeFileSync(dest,raw,{flag:'wx'});
+console.log('备份已生成 '+dest);

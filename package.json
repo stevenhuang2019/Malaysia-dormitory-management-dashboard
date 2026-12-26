@@ -1,0 +1,15 @@
+{
+  "name": "malaysia-residence-demo",
+  "version": "2.1.0",
+  "private": true,
+  "description": "Malaysia residence management interactive demonstration",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "check": "node --check server.js && node --check domain.js && node --check operations.js && node --check notifications.js && node --check public/app.js && node --test",
+    "backup": "node scripts/backup.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
