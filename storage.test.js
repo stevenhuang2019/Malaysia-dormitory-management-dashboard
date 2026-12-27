@@ -17,3 +17,17 @@ test('未提供数据库时可要求服务停止启动',()=>{
  const {createStore}=require('./storage');
  assert.throws(()=>createStore({REQUIRE_DATABASE:'true'}),/数据库/);
 });
+test('本地文件会话持久化：过期过滤、删除与权限',async()=>{
+ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{fileStore}=require('./storage');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'residence-sess-'));
+ try{
+  const store=fileStore(dir),now=Date.now();
+  assert.deepEqual(await store.loadSessions(),[]);
+  await store.saveSession({id:'abc',role:'admin',exp:now+60000});
+  await store.saveSession({id:'old',role:'staff',exp:now-1});
+  assert.deepEqual(await store.loadSessions(),[{id:'abc',role:'admin',exp:now+60000}]);
+  await store.deleteSession('abc');
+  assert.deepEqual(await store.loadSessions(),[]);
+  if(process.platform!=='win32')assert.equal(fs.statSync(path.join(dir,'sessions.json')).mode&0o777,0o600);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

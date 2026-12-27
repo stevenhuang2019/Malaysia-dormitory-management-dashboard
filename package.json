@@ -1,12 +1,12 @@
 {
   "name": "malaysia-residence-demo",
-  "version": "2.2.0",
+  "version": "2.12.0",
   "private": true,
   "description": "Malaysia residence management interactive demonstration",
   "scripts": {
     "start": "node server.js",
     "test": "node --test",
-    "check": "node --check storage.js && node --check server.js && node --check domain.js && node --check operations.js && node --check notifications.js && node --check public/app.js && node --test",
+    "check": "node --check storage.js && node --check server.js && node --check domain.js && node --check operations.js && node --check notifications.js && node --check xlsx.js && for f in public/*.js; do node --check \"$f\" || exit 1; done && node --test",
     "backup": "node scripts/backup.js"
   },
   "engines": {

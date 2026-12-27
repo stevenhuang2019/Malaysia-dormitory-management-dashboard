@@ -44,27 +44,47 @@ function candidates(state, req, excludeId) {
 function checkDates(start,end,allowOpen=false) {
   if (!valid(start) || (!end && !allowOpen) || (end && (!valid(end) || end<=start))) throw Error('请填写有效日期，退房日期须晚于入住日期');
 }
+function defaultContacts(){return [{name:'吴宸铭',role:'住房管理员',phone:'13612717862',alt:'017969-1177'},{name:'Steven',role:'住房管理员',phone:'13827240338',alt:''}];}
+const NODE_KEYS=['allocate','checkin','checkout'];
+function workflow(s){
+ const w=(s&&s.workflow)||{},a=w.approvers||{},nm=v=>typeof v==='string'&&v.trim()?v.trim().slice(0,40):'吴宸铭';
+ const sla=Number(w.slaHours);
+ return {approvers:{allocate:nm(a.allocate),checkin:nm(a.checkin),checkout:nm(a.checkout)},slaHours:Number.isInteger(sla)&&sla>=1&&sla<=720?sla:24};
+}
+function hotelMoveRange(h,date=today()){
+ const start=h.checkIn&&h.checkIn>date?h.checkIn:date;
+ const end=h.end&&h.end>start?h.end:(h.type==='long'?'':add(start,7));
+ return {start,end};
+}
 function seed() {
-  const t=today(), d=n=>add(t,n);
-  const apartments=[{id:'a',name:'公寓 A',location:'项目附近'},{id:'b',name:'公寓 B',location:'市区通勤'}];
-  const rooms=apartments.flatMap(a=>[0,1,2,3].map(i=>({id:a.id+'0'+(i+1),apartmentId:a.id,name:a.id.toUpperCase()+'0'+(i+1),type:i?'次卧':'主卧',active:true})));
-  const bookings=[
-    {id:'b1',name:'陈明',gender:'男',roomId:'a01',type:'long',start:d(-30),end:'',status:'checked'},
-    {id:'b2',name:'林浩',gender:'男',roomId:'a02',type:'long',start:d(-15),end:'',status:'checked',leave:{out:d(2),back:d(12)}},
-    {id:'b3',name:'王凯',gender:'男',roomId:'a03',type:'short',start:d(-3),end:d(1),status:'checked'},
-    {id:'b4',name:'李娜',gender:'女',roomId:'b01',type:'long',start:d(-20),end:'',status:'checked'},
-    {id:'b5',name:'周敏',gender:'女',roomId:'b02',type:'short',start:d(3),end:d(10),status:'confirmed'},
-    {id:'b6',name:'赵宇',gender:'男',roomId:'a04',type:'short',start:d(7),end:d(11),status:'confirmed'},
-    {id:'b7',name:'许静',gender:'女',roomId:'b03',type:'short',start:d(-8),end:d(-1),status:'checked'},
-    {id:'b8',name:'苏悦',gender:'女',roomId:'b04',type:'short',start:d(-4),end:d(2),status:'checked'}
+  const apartments=[
+    {id:'a',name:'Vertu 公寓1',location:'Batu Kawan · 项目附近',block:'C',floor:27},
+    {id:'b',name:'Vertu 公寓2',location:'Batu Kawan · 项目附近',block:'E',floor:20}
   ];
-  return {apartments,rooms,bookings,requests:[{id:'q1',name:'刘洋',gender:'男',type:'short',start:d(4),end:d(9),arrival:d(4),departure:d(9),apartmentId:'a',department:'项目组',status:'pending',note:''},
-   {id:'q2',name:'周晨',gender:'男',type:'short',start:d(3),end:d(6),arrival:d(3),departure:d(6),apartmentId:'a',department:'交付组',status:'queued',queuedAt:new Date(Date.now()-86400000).toISOString()},
-   {id:'q3',name:'林雨',gender:'女',type:'short',start:d(4),end:d(8),arrival:d(4),departure:d(8),apartmentId:'a',department:'项目组',status:'queued',queuedAt:new Date().toISOString()}],blocks:[],logs:[]};
+  const rooms=apartments.flatMap(a=>[0,1,2,3].map(i=>({id:a.id+'0'+(i+1),apartmentId:a.id,name:a.id.toUpperCase()+'0'+(i+1),type:i?'次卧':'主卧',capacity:1,active:true})));
+  const imp={source:'import',noRequestExempt:true};
+  const bookings=[
+    {id:'imp-01',name:'吴宸铭',department:'总裁办',gender:'男',roomId:'a01',type:'long',start:'2026-12-20',end:'2027-12-30',arrival:'2026-12-20',departure:'2027-12-30',status:'checked',...imp},
+    {id:'imp-02',name:'唐成双',department:'检测部',gender:'男',roomId:'a02',type:'short',start:'2026-12-25',end:'2027-01-23',arrival:'2026-12-22',departure:'2027-01-24',status:'checked',...imp},
+    {id:'imp-03',name:'杨文杰',department:'财务部',gender:'男',roomId:'a03',type:'short',start:'2026-12-20',end:'2027-01-06',arrival:'2026-12-20',departure:'2027-01-07',status:'checked',...imp},
+    {id:'imp-04',name:'黄怀兵',department:'项目组',gender:'男',roomId:'a04',type:'short',start:'2026-12-21',end:'2027-12-28',arrival:'2026-12-31',departure:'2027-12-28',status:'confirmed',...imp},
+    {id:'imp-05',name:'王健',department:'CNC',gender:'男',roomId:'b01',type:'short',start:'2026-12-26',end:'2027-01-06',arrival:'2026-12-25',departure:'2027-01-07',status:'checked',...imp},
+    {id:'imp-06',name:'符英党',department:'压铸',gender:'男',roomId:'b02',type:'short',start:'2026-12-26',end:'2027-01-24',arrival:'2026-12-25',departure:'2027-01-24',status:'checked',...imp},
+    {id:'imp-07',name:'金业华',department:'压铸',gender:'男',roomId:'b03',type:'short',start:'2026-12-26',end:'2027-01-24',arrival:'2026-12-25',departure:'2027-01-24',status:'checked',...imp}
+  ];
+  const seededAt=new Date().toISOString();
+  const requests=[
+    {id:'imp-q1',name:'赖兰兰',department:'PPC',gender:'女',type:'short',start:'2026-12-26',end:'2027-01-20',arrival:'2026-12-27',departure:'2027-01-21',apartmentId:'',note:'原表未填写公寓，待管理员分配（不可男女混住，可安排调房或酒店住宿）',status:'pending',createdAt:seededAt},
+    {id:'imp-q2',name:'明卉',department:'体系文控',gender:'女',type:'short',start:'2026-12-27',end:'2027-01-10',arrival:'2026-12-29',departure:'2027-01-10',apartmentId:'',note:'原表未填写公寓，待管理员分配（不可男女混住，可安排调房或酒店住宿）',status:'pending',createdAt:seededAt}
+  ];
+  return {seedVersion:2,apartments,rooms,bookings,requests,blocks:[],logs:[{id:'seed-import',at:seededAt,type:'seed',message:'已清除原测试数据并导入正式住宿名单 9 人（7 人已分配房间，2 人待分配）'}],contacts:defaultContacts(),hotels:[],violations:[],transfers:[],workflow:{approvers:{allocate:'吴宸铭',checkin:'吴宸铭',checkout:'吴宸铭'},slaHours:24}};
 }
 function apply(state, action) {
   const s=structuredClone(state), p=action.payload||{}, id=()=>require('node:crypto').randomUUID();
   const log=message=>s.logs.unshift({id:id(),at:new Date().toISOString(),message,type:action.type});
+  s.hotels||=[];s.violations||=[];
+  const now=new Date().toISOString(),wf=workflow(s);
+  const addViolation=v=>{if(!s.violations.some(x=>x.key===v.key))s.violations.push({id:id(),createdAt:new Date().toISOString(),...v});};
   const required=(v,label)=>{if(typeof v!=='string'||!v.trim()||v.length>200) throw Error('请填写'+label);return v.trim();};
   const getBooking=()=>{const b=s.bookings.find(x=>x.id===p.id);if(!b) throw Error('找不到住宿记录');return b;};
   function validateBooking(b) {
@@ -80,24 +100,70 @@ function apply(state, action) {
       checkDates(p.start,p.end,p.type==='long');
       if(!valid(p.arrival)||p.departure && (!valid(p.departure)||p.departure<p.arrival)) throw Error('请填写有效的驻马日期');
       if(p.apartmentId&&!s.apartments.some(a=>a.id===p.apartmentId)) throw Error('公寓不存在');
-      s.requests.push({id:id(),name,department,gender:p.gender,type:p.type,start:p.start,end:p.end||'',arrival:p.arrival,departure:p.departure||'',apartmentId:p.apartmentId||'',note:String(p.note||'').slice(0,500),status:'pending'});
+      s.requests.push({id:id(),name,department,gender:p.gender,type:p.type,start:p.start,end:p.end||'',arrival:p.arrival,departure:p.departure||'',apartmentId:p.apartmentId||'',note:String(p.note||'').slice(0,500),status:'pending',createdAt:now});
       log('提交住宿申请');break;
     }
     case 'approve': {
       const q=s.requests.find(x=>x.id===p.id&&['pending','queued'].includes(x.status));if(!q) throw Error('申请已处理');
+      if(p.hotel){
+        const t=today(),checkIn=q.start>t?q.start:t;
+        const h={id:id(),name:q.name,department:q.department||'',gender:q.gender,type:q.type,start:q.start,end:q.end||'',arrival:q.arrival||'',departure:q.departure||'',checkIn,status:'staying',requestId:q.id,reason:String(p.reason||'公寓不可男女混住，安排酒店住宿').slice(0,200),createdAt:now,allocatedBy:wf.approvers.allocate,allocatedAt:now};
+        if(checkIn<=t){h.checkedInBy=wf.approvers.checkin;h.checkedInAt=now;}
+        s.hotels.unshift(h);q.status='approved';q.roomId='';q.hotelId=h.id;q.approvedBy=wf.approvers.allocate;q.approvedAt=now;log('安排酒店住宿 '+q.name);break;
+      }
       const room=candidates(s,{...q,apartmentId:''}).find(r=>r.id===p.roomId&&r.available);
       if(!room) throw Error('房间已不可用，请重新选择');
-      s.bookings.push({id:id(),name:q.name,gender:q.gender,roomId:room.id,type:q.type,start:q.start,end:q.end,status:'confirmed',requestId:q.id});
-      q.status='approved';q.roomId=room.id;log('确认分配 '+room.name);break;
+      s.bookings.push({id:id(),name:q.name,department:q.department||'',gender:q.gender,roomId:room.id,type:q.type,start:q.start,end:q.end,arrival:q.arrival||'',departure:q.departure||'',status:'confirmed',requestId:q.id,allocatedBy:wf.approvers.allocate,allocatedAt:now});
+      q.status='approved';q.roomId=room.id;q.approvedBy=wf.approvers.allocate;q.approvedAt=now;log('确认分配 '+room.name);break;
+    }
+    case 'directStay': {
+      const name=required(p.name,'姓名'), department=required(p.department,'部门');
+      if(!['男','女'].includes(p.gender)||!['short','long'].includes(p.type)) throw Error('请选择性别和人员类型');
+      checkDates(p.start,p.end,p.type==='long');
+      const room=candidates(s,{start:p.start,end:p.end||'',gender:p.gender}).find(r=>r.id===p.roomId);
+      if(!room) throw Error('请选择房间');
+      if(!room.available) throw Error('房间不可用：'+room.reason);
+      const nowChecked=p.start<=today();
+      s.bookings.push({id:id(),name,department,gender:p.gender,roomId:room.id,type:p.type,start:p.start,end:p.end||'',status:nowChecked?'checked':'confirmed',arrival:p.start,departure:p.end||'',source:'direct',allocatedBy:'直接登记',allocatedAt:now,...(nowChecked?{checkedInBy:wf.approvers.checkin,checkedInAt:now}:{})});
+      log('直接登记入住 '+room.name+'（未走申请流程）');break;
+    }
+    case 'hotelMove': {
+      const h=s.hotels.find(x=>x.id===p.id);if(!h||h.status!=='staying') throw Error('酒店居住记录不存在或已处理');
+      const rng=hotelMoveRange(h);
+      const start=rng.start;
+      const end=p.end!==undefined&&p.end!==''?p.end:rng.end;
+      if(p.end&&p.end<=start) throw Error('结束日期须晚于调入日期');
+      checkDates(start,end,h.type==='long');
+      const room=candidates(s,{start,end,gender:h.gender}).find(r=>r.id===p.roomId);
+      if(!room||!room.active) throw Error('请选择目标房间');
+      if(!room.available) throw Error('目标房间不可用：'+room.reason);
+      const future=start>today();
+      const booking={id:id(),name:h.name,department:h.department||'',gender:h.gender,roomId:room.id,type:h.type,start,end,arrival:h.arrival||h.start,departure:h.departure||'',status:future?'confirmed':'checked',requestId:h.requestId,source:'hotel',allocatedBy:wf.approvers.allocate,allocatedAt:now,...(future?{}:{checkedInBy:wf.approvers.checkin,checkedInAt:now})};
+      s.bookings.push(booking);
+      h.status='moved';h.roomId=room.id;h.movedAt=now;h.movedBookingId=booking.id;h.moveEnd=end;h.checkedOutBy=wf.approvers.checkout;h.checkedOutAt=now;
+      log((future?'酒店预订调入 ':'酒店退宿并调入 ')+room.name+' · '+h.name);break;
+    }
+    case 'hotelCheckin': {
+      const h=s.hotels.find(x=>x.id===p.id);if(!h||h.status!=='staying') throw Error('酒店居住记录不存在或已处理');
+      if(h.checkIn&&h.checkIn>today()) throw Error('尚未到酒店入住日期');
+      h.checkedInBy=wf.approvers.checkin;h.checkedInAt=now;log('确认酒店入住 '+h.name);break;
+    }
+    case 'hotelCheckout': {
+      const h=s.hotels.find(x=>x.id===p.id);if(!h||h.status!=='staying') throw Error('酒店居住记录不存在或已处理');
+      if(!valid(p.date)||p.date>today()) throw Error('请填写有效的酒店退宿日期（不晚于今天）');
+      if(h.checkIn&&p.date<h.checkIn) throw Error('退宿日期不能早于入住时间');
+      if(h.end&&p.date>h.end) addViolation({key:h.id+'|overdue|'+h.end,type:'overdue',recordId:h.id,recordKind:'hotel',person:h.name,department:h.department||'',date:add(h.end,1),dueDate:h.end,days:Math.round((day(p.date)-day(h.end))/DAY)});
+      h.status='checkedout';h.checkoutDate=p.date;h.end=p.date;h.checkedOutBy=wf.approvers.checkout;h.checkedOutAt=now;log('酒店退宿 '+h.name);break;
     }
     case 'reject': {
       const q=s.requests.find(x=>x.id===p.id&&['pending','queued'].includes(x.status));if(!q) throw Error('申请已处理');
       q.status='rejected';q.reason=required(p.reason,'拒绝原因');log('拒绝住宿申请');break;
     }
-    case 'checkin': {const b=getBooking();if(b.status!=='confirmed'||today()<b.start||today()>=endOf(b)) throw Error('仅可在有效住宿期间确认入住');validateBooking(b);b.status='checked';log('确认入住');break;}
+    case 'checkin': {const b=getBooking();if(b.status!=='confirmed'||today()<b.start||today()>=endOf(b)) throw Error('仅可在有效住宿期间确认入住');validateBooking(b);b.status='checked';b.checkedInBy=wf.approvers.checkin;b.checkedInAt=now;log('确认入住');break;}
     case 'checkout': {
       const b=getBooking();if(!['checked','confirmed'].includes(b.status)||!valid(p.end)||p.end<=b.start||p.end>today()) throw Error('请填写有效的实际退房日期（不晚于今天）');
-      b.end=p.end;b.status='closed';log('确认退房');break;
+      if(b.end&&p.end>b.end) addViolation({key:b.id+'|overdue|'+b.end,type:'overdue',recordId:b.id,recordKind:'booking',person:b.name,department:b.department||'',date:add(b.end,1),dueDate:b.end,days:Math.round((day(p.end)-day(b.end))/DAY)});
+      b.end=p.end;b.status='closed';b.checkedOutBy=wf.approvers.checkout;b.checkedOutAt=now;log('确认退房');break;
     }
     case 'cancel': {const b=getBooking();if(b.status!=='confirmed') throw Error('仅可取消已确认预订');b.status='cancelled';log('取消预订');break;}
     case 'extend': {
@@ -128,7 +194,9 @@ function apply(state, action) {
     }
     case 'room': {
       const name=required(p.name,'房间编号');if(!s.apartments.some(a=>a.id===p.apartmentId)||s.rooms.some(r=>r.name===name)||!['主卧','次卧','其他'].includes(p.type)) throw Error('请选择公寓及房型，房间编号不可重复');
-      s.rooms.push({id:id(),name,apartmentId:p.apartmentId,type:p.type,active:true});log('新增房间 '+name);break;
+      const cap=p.capacity===undefined?1:Number(p.capacity);
+      if(!Number.isInteger(cap)||cap<1||cap>6)throw Error('床位数须为 1–6');
+      s.rooms.push({id:id(),name,apartmentId:p.apartmentId,type:p.type,capacity:cap,active:true});log('新增房间 '+name);break;
     }
     case 'block': {
       if(!s.rooms.some(r=>r.id===p.roomId)) throw Error('房间不存在');
@@ -147,8 +215,8 @@ function apply(state, action) {
     }
     case 'layout': {
       const a=s.apartments.find(a=>a.id===p.id),img=String(p.image||'');
-      if(!a||img.length>300000||!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(img))throw Error('图片无效或过大');
-      a.layout=img;log('上传户型图 '+a.name);break;
+      if(!a||(img&&(img.length>300000||!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(img))))throw Error('图片无效或过大');
+      if(img){a.layout=img;log('上传户型图 '+a.name);}else{delete a.layout;log('移除户型图 '+a.name);}break;
     }
     case 'transfer': {
       const b=getBooking(),t=today(),from=s.rooms.find(r=>r.id===b.roomId),to=s.rooms.find(r=>r.id===p.roomId&&r.active);
@@ -170,11 +238,15 @@ function apply(state, action) {
       a.name=name;a.block=['A','B','C','D','E'].includes(String(p.block).trim().toUpperCase())?String(p.block).trim().toUpperCase():'';a.floor=Math.min(60,Math.max(0,parseInt(p.floor)||0))||'';a.location=String(p.location||'').slice(0,200);log('修改公寓 '+name);break;
     }
     case 'contacts': {
-      s.contacts=String(p.list||'').split('\n').map(x=>x.trim()).filter(Boolean).slice(0,6).map(x=>{const [name,...phone]=x.split(/[,，]/);return {name:name.trim(),phone:phone.join(' / ').trim()};});
+      s.contacts=String(p.list||'').split('\n').map(x=>x.trim()).filter(Boolean).slice(0,6).map(x=>{
+        const [name,phone='',alt='',role='']=x.split(/[,，]/).map(t=>t.trim());
+        if(!name)throw Error('联系人姓名不能为空');
+        return {name,phone,alt,role:role||'住房管理员'};
+      });
       log('更新住房联系人');break;
     }
     default: throw Error('未知操作');
   }
   return s;
 }
-module.exports={today,add,valid,leaveWindows,segments,overlap,endOf,candidates,seed,apply,day,DAY};
+module.exports={today,add,valid,leaveWindows,segments,overlap,endOf,candidates,seed,apply,day,DAY,defaultContacts,hotelMoveRange,workflow,NODE_KEYS};
