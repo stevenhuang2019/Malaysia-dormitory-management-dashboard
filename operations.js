@@ -129,7 +129,7 @@ function importRequests(s,csv){
    const p={};for(const [label,key] of columns){const n=headers.indexOf(label);p[key]=n<0?'':(rows[i][n]||'').trim();}
    p.type=({'长期派驻':'long','短期出差':'short',long:'long',short:'short'})[p.type]||p.type;
    if(p.apartmentId){const a=s.apartments.find(a=>a.name===p.apartmentId||a.id===p.apartmentId);if(!a)throw Error('公寓不存在');p.apartmentId=a.id;}
-   if(next.requests.some(q=>q.name===p.name&&q.start===p.start&&q.end===p.end&&q.status!=='rejected'))throw Error('重复申请');
+   if(next.requests.some(q=>q.name===p.name&&q.start===p.start&&q.end===p.end&&!['rejected','cancelled','expired'].includes(q.status)))throw Error('重复申请');
    next=submitRequest(next,p);
   }catch(e){throw Error('第 '+(i+2)+' 行：'+e.message);}
  }

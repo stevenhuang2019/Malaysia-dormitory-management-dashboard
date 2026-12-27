@@ -4,7 +4,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const DAY=86400000, day=s=>Date.parse(s+'T00:00:00Z'), add=(s,n)=>new Date(day(s)+n*DAY).toISOString().slice(0,10);
 const today=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const g=t=>p.find(x=>x.type===t).value;return g('year')+'-'+g('month')+'-'+g('day')};
 let state, page='overview', calendarStart=today(), calendarDays=14, timelineMode='chart', selectedChartDay=today(), calendarApartment='', modalHandler, matchTimer, matchVersion=0;
-const navItems=[['overview','总览大屏'],['calendar','房间入住日历'],['request','申请住宿'],['requests','申请审核'],['queue','房源排队'],['alerts','预警中心'],['bookings','入住记录'],['reports','日报与报表'],['transfer','批量导入导出'],['resources','资源设置'],['notifications','推送设置']];
+const navItems=[['overview','总览大屏'],['calendar','房间入住日历'],['request','申请住宿'],['requests','申请审核'],['progress','进度查询'],['queue','房源排队'],['alerts','预警中心'],['bookings','入住记录'],['reports','日报与报表'],['transfer','批量导入导出'],['resources','资源设置'],['notifications','推送设置']];
 const paths={
  overview:'M3 3h8v8H3z M14 3h7v5h-7z M14 11h7v10h-7z M3 14h8v7H3z',
  calendar:'M4 6h16v15H4z M8 3v6 M16 3v6 M4 11h16',
@@ -24,6 +24,8 @@ function clockTick(){const el=$('#clock');if(el)el.textContent=new Intl.DateTime
 setInterval(clockTick,15000);clockTick();
 const room=id=>state.rooms.find(r=>r.id===id);
 const apt=id=>state.apartments.find(a=>a.id===id);
+const unit=a=>a?.block?a.block+'座'+(a.floor?a.floor+'层':''):'';
+const aptLabel=a=>a?a.name+(unit(a)?'（'+unit(a)+'）':''):'';
 const overlap=(a,b,c,d)=>a<d&&c<b;
 const leaveWindows=b=>b.leaves||(b.leave?[b.leave]:[]);
 function segments(b){
@@ -41,7 +43,8 @@ function roomStatus(id,d){
  return {kind:b.status==='confirmed'?'confirmed':'checked',label:b.status==='confirmed'?'已预订':'已占用',booking:b};
 }
 const badge=(label,kind='')=>'<span class="badge '+kind+'">'+esc(label)+'</span>';
-const btn=(label,act,id='',cls='')=>'<button class="btn '+cls+'" data-act="'+act+'" data-id="'+esc(id)+'">'+esc(label)+'</button>';
+const staffActs=['go','new-request','match','screen','calendar-apartment','chart-mode','chart-day','cal-prev','cal-next','cal-today','cal-days'];
+const btn=(label,act,id='',cls='')=>state?.role==='staff'&&!staffActs.includes(act)?'':'<button class="btn '+cls+'" data-act="'+act+'" data-id="'+esc(id)+'">'+esc(label)+'</button>';
 const section=(title,sub,body,extra='')=>'<section class="panel"><div class="panel-head"><div><h2>'+title+'</h2><p class="sub">'+sub+'</p></div>'+extra+'</div>'+body+'</section>';
 function toast(msg){const el=$('#toast');el.textContent=msg;el.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.hidden=true,3500)}
 async function api(path,data){const r=await fetch(path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const v=await r.json();if(!r.ok)throw Error(v.error||'操作失败');return v}
@@ -90,7 +93,7 @@ function timelineChart(dates){
  const headers=dates.map(d=>'<button class="chart-date '+(d===selected?'selected ':'')+(d===today()?'today':'')+'" data-act="chart-day" data-id="'+d+'" aria-pressed="'+(d===selected)+'" title="查看 '+d+' 入住汇总"><b>'+d.slice(5).replace('-','/')+'</b><small>周'+dayName(d)+'</small></button>').join('');
  const columns=totals.map((c,i)=>'<button class="chart-column '+(dates[i]===selected?'selected':'')+'" data-act="chart-day" data-id="'+dates[i]+'" aria-label="'+dates[i]+' '+TimelineData.kinds.map(k=>timelineLabels[k]+c[k]).join('，')+'">'+
  '<span class="stack">'+TimelineData.kinds.map(k=>'<i class="'+k+'" style="height:'+((c[k]/Math.max(1,rooms.length))*100)+'%"></i>').join('')+'</span></button>').join('');
- const rowsHtml=calendarApartments().map(a=>'<div class="chart-group"><div class="chart-group-label">'+esc(a.name)+'</div></div>'+
+ const rowsHtml=calendarApartments().map(a=>'<div class="chart-group"><div class="chart-group-label">'+esc(aptLabel(a))+'</div></div>'+
  state.rooms.filter(r=>r.apartmentId===a.id).map(r=>{
   const row=rows[rooms.indexOf(r)];
   const bars=TimelineData.groupRuns(row).map(run=>{
@@ -105,7 +108,7 @@ function timelineChart(dates){
  }).join('')).join('');
  return  '<div class="chart-scroll" tabindex="0" aria-label="入住时间图，可横向滚动"><div class="chart-canvas" style="--days:'+dates.length+';--chart-min:'+(112+dates.length*44)+'px">'+
  '<div class="chart-header"><div class="chart-room chart-corner">房间 / 日期</div><div class="chart-dates">'+headers+'</div></div>'+
- '<div class="chart-activity"><div class="chart-room"><b>每日分布</b><small>房间状态</small></div><div class="chart-columns">'+columns+'</div></div>'+rowsHtml+'</div></div>'+
+ rowsHtml+'</div></div>'+
  '<p class="footnote">点击日期查看当天汇总，点击色条查看房间时段。色条按实际房态连续合并，退房日可交接。</p>';
 }
 function chartDetail(id){
@@ -135,14 +138,21 @@ function overview(){
  const t=today(), m=state.summary, rate=Math.round(m.occupied/Math.max(1,m.total)*100);
  const kpis=[['资源总量',m.total,'套公寓 '+state.apartments.length,'resources','resources',''],['已占用',m.occupied,'今日占用','bookings','bookings','cyan'],['今日空房',m.free,'需核对性别与日期','calendar','calendar','mint'],['排队人数',m.queued,'点击查看队列','queue','queue','violet'],['到期预警',m.alerts,'提前 '+state.settings.leadDays+' 天及到期','alerts','alerts','amber'],['超期未退',m.overdue,'需管理员处理','alerts','alerts','red']];
  const cards=kpis.map(([label,n,h,i,p,c])=>'<button class="kpi '+c+'" data-act="go" data-id="'+p+'"><div class="kpi-top"><span>'+label+'</span>'+icon(i)+'</div><strong>'+n+'</strong><small>'+h+'</small></button>').join('');
- const matrix='<div class="apt-grid">'+state.apartments.map(a=>'<div class="apt"><div class="apt-head"><div><h3>'+esc(a.name)+'</h3><div class="sub">'+esc(a.location)+' · '+esc(apartmentGender(a.id,t))+'</div></div>'+badge(state.rooms.filter(r=>r.apartmentId===a.id).length+' 间')+'</div><div class="room-grid">'+state.rooms.filter(r=>r.apartmentId===a.id).map(r=>{const z=roomStatus(r.id,t),b=z.booking,over=b?.status==='checked'&&b.end&&b.end<t;return '<div class="room-card '+(over?'overdue':z.kind)+'"><div class="room-line"><strong>'+esc(r.name)+'</strong>'+badge(over?'超期':z.label,over?'blocked':z.kind)+'</div><small>'+esc(r.type)+(b?' · '+esc(b.name):'')+'</small></div>'}).join('')+'</div></div>').join('')+'</div>';
+ const matrix='<div class="apt-grid">'+state.apartments.map(a=>'<div class="apt"><div class="apt-head"><div><h3>'+esc(aptLabel(a))+'</h3><div class="sub">'+esc(a.location)+' · '+esc(apartmentGender(a.id,t))+'</div></div>'+badge(state.rooms.filter(r=>r.apartmentId===a.id).length+' 间')+'</div><div class="room-grid">'+state.rooms.filter(r=>r.apartmentId===a.id).map(r=>{const z=roomStatus(r.id,t),b=z.booking,over=b?.status==='checked'&&b.end&&b.end<t;return '<div class="room-card '+(over?'overdue':z.kind)+'"><div class="room-line"><strong>'+esc(r.name)+'</strong>'+badge(over?'超期':z.label,over?'blocked':z.kind)+'</div><small>'+esc(r.type)+(b?' · '+esc(b.name):'')+'</small></div>'}).join('')+'</div></div>').join('')+'</div>';
  const warnings=m.alertItems.slice().sort((a,b)=>a.days-b.days);
  const alertList=warnings.length?warnings.slice(0,5).map(b=>'<button class="alert-row '+(b.days<0?'urgent':'')+'" data-act="go" data-id="alerts"><span class="alert-mark">'+(b.days<0?'!':'◷')+'</span><span><b>'+esc(room(b.roomId)?.name)+' · '+esc(b.name)+'</b><small>'+(b.days<0?'超期 '+(-b.days)+' 天':b.days===0?'今日到期':b.days+' 天后到期')+' · '+esc(b.end)+'</small></span></button>').join(''):'<div class="empty-state">暂无到期预警</div>';
  const arrivals=state.bookings.filter(b=>['confirmed','checked'].includes(b.status)&&b.start>=t&&b.start<=add(t,7)).sort((a,b)=>a.start.localeCompare(b.start));
  return '<div class="command-hero"><div class="hero-copy"><span class="eyebrow">RESOURCE SITUATION / MY</span><h2>马来西亚住宿资源态势</h2><p>'+t+' · 资源、预警与人员安排实时汇总</p><div class="actions">'+btn('＋ 申请住宿','new-request','','primary')+btn('查询空房','match')+btn('大屏模式','screen')+'</div></div><div class="gauge" style="--rate:'+rate+'%"><div><strong>'+rate+'<em>%</em></strong><small>房间占用率</small></div></div></div>'+
- (m.overdue?'<button class="critical-banner" data-act="go" data-id="alerts"><span>!</span><b>超期未退 '+m.overdue+' 间</b><small>房间持续占用，请优先确认退房或延期</small><strong>查看预警 →</strong></button>':'')+'<div class="kpi-grid">'+cards+'</div><div class="command-grid">'+section('公寓资源矩阵','今日入住情况 · 点击上方指标进入对应管理页面',matrix)+section('到期预警','需优先处理超期与临近到期',alertList,btn('查看全部','go','alerts'))+'</div>'+
- section('近期入住安排','未来 7 天已确认的入住安排',arrivals.length?'<div class="arrival-grid">'+arrivals.map(b=>'<div class="arrival"><span class="eyebrow">'+esc(b.start)+'</span><b>'+esc(b.name)+'</b><small>'+esc(room(b.roomId)?.name)+' · '+esc(b.gender)+'</small></div>').join('')+'</div>':'<div class="empty-state">未来 7 天暂无已确认入住</div>',btn('排队 '+m.queued+' 人','go','queue'))+
- section('房间入住时间线','入住日计入，退房日可交接；超期未退持续占用',timeline(),btn('完整日历','go','calendar'));
+ (m.overdue?'<button class="critical-banner" data-act="go" data-id="alerts"><span>!</span><b>超期未退 '+m.overdue+' 间</b><small>房间持续占用，请优先确认退房或延期</small><strong>查看预警 →</strong></button>':'')+'<div class="kpi-grid">'+cards+'</div><div class="command-grid">'+section('公寓资源矩阵','今日入住情况 · 点击上方指标进入对应管理页面',matrix)+'<div>'+section('到期预警','需优先处理超期与临近到期',alertList,btn('查看全部','go','alerts'))+transferPanel()+'</div>'+'</div>'+
+ advice()+building3d()+section('近期入住安排','未来 7 天已确认的入住安排',arrivals.length?'<div class="arrival-grid">'+arrivals.map(b=>'<div class="arrival"><span class="eyebrow">'+esc(b.start)+'</span><b>'+esc(b.name)+'</b><small>'+esc(room(b.roomId)?.name)+' · '+esc(b.gender)+'</small></div>').join('')+'</div>':'<div class="empty-state">未来 7 天暂无已确认入住</div>',btn('排队 '+m.queued+' 人','go','queue'))+
+ section('房间入住时间线','入住日计入，退房日可交接；超期未退持续占用',timeline(),btn('完整日历','go','calendar'))+periodStats();
+}
+function transferPanel(){
+ const list=(state.transfers||[]).slice(0,4);
+ return section('调房动态','最近调房记录',list.length?list.map(x=>'<div class="item"><h3>'+esc(x.from)+' → '+esc(x.to)+' · '+esc(x.name)+'</h3><p>'+esc(x.date)+' 起 · 至 '+esc(x.end||'长期')+'</p><p>'+esc(x.reason)+'</p></div>').join(''):'<div class="empty-state">暂无调房</div>');
+}
+function contactPanel(){
+ return section('住房管理联系人','流程跟催请联系',(state.contacts||[]).map(c=>'<div class="item"><h3>👤 '+esc(c.name)+'</h3><p>'+esc(c.phone)+'</p></div>').join('')||'<div class="empty-state">管理员尚未设置</div>',btn('编辑联系人','contacts'));
 }
 function requests(){
  const labels={pending:'待审核',queued:'排队中',approved:'已批准',rejected:'已拒绝',cancelled:'已取消',expired:'已过期'};
@@ -154,7 +164,7 @@ function bookings(){
  let actions='';
  if(b.status==='confirmed')actions+=btn('确认入住','checkin',b.id)+btn('取消预订','cancel',b.id,'danger');
  if(['checked','confirmed'].includes(b.status)){
- actions+=btn('调整结束日期','extend',b.id)+btn('确认退房','checkout',b.id);
+ actions+=btn('调房','transfer',b.id,'primary')+btn('调整结束日期','extend',b.id)+btn('确认退房','checkout',b.id);
  if(b.type==='long')actions+=btn('登记离境','leave',b.id);
  }
  return '<div class="item"><div class="item-top"><h3>'+esc(b.name)+' · '+esc(r?.name)+'</h3>'+badge(labels[b.status],b.status==='checked'?'checked':b.status==='confirmed'?'confirmed':'')+'</div><p>'+esc(apt(r?.apartmentId)?.name)+' · '+esc(b.gender)+' · '+(b.type==='long'?'长期派驻':'短期出差')+'</p><p>'+esc(b.start)+' 至 '+esc(b.end||'长期保留')+'</p>'+
@@ -164,16 +174,17 @@ function bookings(){
 }
 function resources(){
  return section('公寓与房间配置','房间按公寓管理，每间房限住一人', '<div class="actions" style="margin-bottom:15px">'+btn('新增公寓','apartment','','primary')+btn('新增房间','room')+btn('设置停用','block')+'</div>'+
- state.apartments.map(a=>'<div class="item"><h3>'+esc(a.name)+'</h3><p>'+esc(a.location)+'</p>'+state.rooms.filter(r=>r.apartmentId===a.id).map(r=>'<div class="row" style="justify-content:space-between;margin-top:9px"><span>'+esc(r.name)+' · '+esc(r.type)+'</span>'+btn('修改房型','roomUpdate',r.id)+'</div>').join('')+'</div>').join('')+
+ state.apartments.map(a=>'<div class="item"><h3>'+esc(aptLabel(a))+'</h3><p>'+esc(a.location)+'</p>'+btn('修改名称与位置','apartmentUpdate',a.id)+state.rooms.filter(r=>r.apartmentId===a.id).map(r=>'<div class="row" style="justify-content:space-between;margin-top:9px"><span>'+esc(r.name)+' · '+esc(r.type)+'</span>'+btn('修改房型','roomUpdate',r.id)+'</div>').join('')+'</div>').join('')+
  '<h3 style="margin:16px 0 8px">停用记录</h3>'+(state.blocks.length?state.blocks.map(b=>'<div class="item"><div class="row">'+esc(room(b.roomId)?.name)+' · '+esc(b.start)+' 至 '+esc(b.end)+' · '+esc(b.reason)+btn('取消停用','unblock',b.id)+'</div></div>').join(''):'<p class="sub">暂无停用记录</p>'))+
  section('操作记录','最近的业务变更',state.logs.length?state.logs.slice(0,30).map(l=>'<div class="item"><p>'+esc(new Date(l.at).toLocaleString('zh-CN'))+' · '+esc(l.message)+'</p></div>').join(''):'<div class="empty-state">暂无操作记录</div>');
 }
 function render(){
  if(!state)return;
- $('#nav').innerHTML=navItems.map(([p,l])=>'<button class="nav-btn '+(page===p?'active':'')+'" data-act="go" data-id="'+p+'">'+icon(p)+'<span>'+l+'</span>'+(p==='alerts'&&state.summary.overdue?'<i class="nav-alert"></i>':'')+'</button>').join('');
+ $('#nav').innerHTML=navItems.filter(([p])=>state.role!=='staff'||['overview','calendar','request','progress'].includes(p)).map(([p,l])=>'<button class="nav-btn '+(page===p?'active':'')+'" data-act="go" data-id="'+p+'">'+icon(p)+'<span>'+l+'</span>'+(p==='alerts'&&state.summary.overdue?'<i class="nav-alert"></i>':'')+'</button>').join('');
  $('#title').textContent=page==='overview'?'住宿指挥中心':navItems.find(x=>x[0]===page)?.[1]||'住宿指挥中心';
+ if(state.role==='staff'&&!['overview','calendar','request','progress'].includes(page))page='overview';
  if(page==='request'){page='overview';render();requestForm();return;}
- const pages={overview,calendar:()=>section('房间入住日历','按日期查看可用、预订、入住和停用状态',timeline(),btn('查询空房','match')),requests,bookings,resources,queue:queuePage,alerts:alertsPage,reports:reportsPage,transfer:transferPage,notifications:notificationsPage};
+ const pages={progress:progressPage,overview,calendar:()=>section('房间入住日历','按日期查看可用、预订、入住和停用状态',timeline(),btn('查询空房','match'))+section('房间调整','选择在住或已预订人员调房',state.bookings.filter(b=>['checked','confirmed'].includes(b.status)).map(b=>btn(room(b.roomId)?.name+' · '+b.name,'transfer',b.id)).join(' '))+contactPanel(),requests,bookings,resources,queue:queuePage,alerts:alertsPage,reports:reportsPage,transfer:transferPage,notifications:notificationsPage};
  const oldScroll=$('.chart-scroll')?.scrollLeft||0;
  $('#content').innerHTML=(pages[page]||overview)();
  const newScroll=$('.chart-scroll');if(newScroll)newScroll.scrollLeft=oldScroll;
@@ -188,8 +199,8 @@ $('#modal').addEventListener('click',e=>{if(e.target===$('#modal'))closeModal()}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
 const field=(label,name,type='text',value='',required=true,full=false)=>'<label class="field '+(full?'full':'')+'">'+label+'<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+(required?'required':'')+'></label>';
 const select=(label,name,opts,full=false)=>'<label class="field '+(full?'full':'')+'">'+label+'<select name="'+name+'">'+opts.map(([v,l])=>'<option value="'+esc(v)+'">'+esc(l)+'</option>').join('')+'</select></label>';
-const apartmentOptions=()=>state.apartments.map(a=>[a.id,a.name]);
-const roomOptions=()=>state.rooms.map(r=>[r.id,r.name+' · '+apt(r.apartmentId)?.name]);
+const apartmentOptions=()=>state.apartments.map(a=>[a.id,aptLabel(a)]);
+const roomOptions=()=>state.rooms.map(r=>[r.id,r.name+' · '+aptLabel(apt(r.apartmentId))]);
 const form=(fields,label='保存')=>'<form><div class="form-grid">'+fields+'</div><div class="form-actions"><button type="submit" class="btn primary">'+label+'</button></div></form>';
 function wireMatch(){
  const f=$('#dialogBody form');if(!f)return;
@@ -265,6 +276,9 @@ async function handle(act,id){
  const qs=state.requests.filter(q=>['pending','queued'].includes(q.status)&&q.type==='short'&&q.gender===b.gender&&q.start>=w.out&&q.end&&q.end<=w.back&&(!q.apartmentId||q.apartmentId===room(b.roomId)?.apartmentId));
  openModal('离境窗口匹配建议','<div class="notice">'+esc(w.out)+' 至 '+esc(w.back)+' · '+esc(room(b.roomId)?.name)+'</div><p>日期与性别符合的短期申请</p>'+(qs.length?qs.map(q=>'<div class="item"><h3>'+esc(q.name)+'</h3><p>'+esc(q.start)+' 至 '+esc(q.end)+'</p>'+btn('审核分配','approve',q.id)+'</div>').join(''):'<p class="sub">暂无符合日期及性别的申请。</p>')+'<p class="footnote">分配时将再次核对所有房间和公寓限制。</p>');return;
  }
+ case 'transfer':{const b=state.bookings.find(x=>x.id===id),live=b.status==='checked';return simpleForm('调房 · '+esc(b.name),select('目标房间','roomId',roomOptions(),true)+(live?'<div class="notice full">在住人员从今天起换房</div>':field('入住日期','date','date',b.start))+field('结束日期（长期可留空）','end','date',b.end||'',false)+field('调房原因','reason','text','',true,true),'transfer',id,'确认调房');}
+ case 'apartmentUpdate':{const a=apt(id);return simpleForm('修改公寓',field('公寓名称','name','text',a.name)+field('位置说明','location','text',a.location,false)+field('楼座 A–E','block','text',a.block||'',false)+field('楼层','floor','number',a.floor||'',false),'apartmentUpdate',id);}
+ case 'contacts':return simpleForm('住房联系人','<label class="field full">每行一位：姓名,电话,备用电话<textarea name="list" rows="4">'+esc((state.contacts||[]).map(c=>c.name+','+c.phone).join('\n'))+'</textarea></label>','contacts');
  case 'apartment':return simpleForm('新增公寓',field('公寓名称','name','text','',true,true)+field('位置说明','location','text','',false,true),'apartment');
  case 'room':return simpleForm('新增房间',select('所属公寓','apartmentId',apartmentOptions())+field('房间编号','name')+select('房型','type',[['主卧','主卧'],['次卧','次卧'],['其他','其他']]),'room');
  case 'roomUpdate':return simpleForm('修改 '+room(id)?.name+' 房型',select('房型','type',[['主卧','主卧'],['次卧','次卧'],['其他','其他']]),'roomUpdate',id);
@@ -274,7 +288,7 @@ async function handle(act,id){
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;Promise.resolve(handle(b.dataset.act,b.dataset.id)).catch(err=>toast(err.message));});
 async function refresh(){try{state=await api('/api/state');render();}catch(e){$('#connection').textContent='连接失败';}}
-(async()=>{await refresh();const events=new EventSource('/api/events');events.onopen=()=>$('#connection').textContent='实时连接';events.onerror=()=>$('#connection').textContent='连接恢复中';events.addEventListener('update',async()=>{try{state=await api('/api/state');if($('#modal').hidden)render();}catch(e){toast('同步失败，请重试')}});})();
+(async()=>{await refresh();const events=new EventSource('/api/events');events.onopen=()=>$('#connection').textContent='实时连接';events.onerror=()=>$('#connection').textContent='连接恢复中';events.addEventListener('update',async()=>{try{state=await api('/api/state');if($('#modal').hidden&&page!=='progress')render();}catch(e){toast('同步失败，请重试')}});})();
 function queuePage(){
  const qs=state.requests.filter(q=>q.status==='queued').sort((a,b)=>(a.queuedAt||'').localeCompare(b.queuedAt||''));
  return section('房源排队','按进入队列的先后顺序，为符合日期与性别规则的申请推荐房间。推荐需管理员确认。',

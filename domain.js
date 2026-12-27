@@ -137,6 +137,29 @@ function apply(state, action) {
       const r=s.rooms.find(x=>x.id===p.id);if(!r||!['主卧','次卧','其他'].includes(p.type)) throw Error('房间或房型无效');
       r.type=p.type;log('修改房型 '+r.name);break;
     }
+    case 'transfer': {
+      const b=getBooking(),t=today(),from=s.rooms.find(r=>r.id===b.roomId),to=s.rooms.find(r=>r.id===p.roomId&&r.active);
+      if(!['checked','confirmed'].includes(b.status)||!to)throw Error('记录或房间无效');
+      if(leaveWindows(b).length)throw Error('请先取消离境记录再调房');
+      const live=b.status==='checked',start=live?t:p.date,end=p.end||'';
+      checkDates(start,end,b.type==='long');
+      const room=candidates(s,{start,end,gender:b.gender},b.id).find(r=>r.id===to.id);
+      if(!room.available)throw Error('目标房间不可用：'+room.reason);
+      const reason=required(p.reason,'调房原因');
+      if(live&&b.start<t){s.bookings.push({...b,id:id(),roomId:to.id,start:t,end});b.end=t;b.status='closed';}
+      else Object.assign(b,{roomId:to.id,start:live?b.start:start,end});
+      (s.transfers||=[]).unshift({id:id(),at:new Date().toISOString(),name:b.name,from:from.name,to:to.name,date:start,end,reason});
+      log('调房 '+from.name+' → '+to.name);break;
+    }
+    case 'apartmentUpdate': {
+      const a=s.apartments.find(a=>a.id===p.id),name=required(p.name,'公寓名称');
+      if(!a||s.apartments.some(x=>x.id!==a.id&&x.name===name))throw Error('公寓无效或名称重复');
+      a.name=name;a.block=['A','B','C','D','E'].includes(String(p.block).trim().toUpperCase())?String(p.block).trim().toUpperCase():'';a.floor=Math.min(60,Math.max(0,parseInt(p.floor)||0))||'';a.location=String(p.location||'').slice(0,200);log('修改公寓 '+name);break;
+    }
+    case 'contacts': {
+      s.contacts=String(p.list||'').split('\n').map(x=>x.trim()).filter(Boolean).slice(0,6).map(x=>{const [name,...phone]=x.split(/[,，]/);return {name:name.trim(),phone:phone.join(' / ').trim()};});
+      log('更新住房联系人');break;
+    }
     default: throw Error('未知操作');
   }
   return s;
