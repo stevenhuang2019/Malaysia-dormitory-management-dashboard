@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>马来西亚住宿管理</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<div class="shell">
+<aside class="sidebar">
+  <div class="brand"><div class="brand-icon"><svg viewBox="0 0 32 32" fill="none"><path d="M4 15 16 5l12 10v12H4z M11 27V16h10v11 M16 5v7" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></div><div><strong>住宿指挥中心</strong><small>RESIDENCE COMMAND</small></div></div>
+  <div class="nav-label">工作空间 / WORKSPACE</div>
+  <nav id="nav"></nav>
+  <div class="side-foot"><span class="side-dot"></span> 演示工作区<small>MYT · 马来西亚时间</small></div>
+</aside>
+<main>
+<header class="top"><div><span class="eyebrow">MALAYSIA · HOUSING</span><h1 id="title">住宿总览</h1></div><div class="header-right"><div class="clock" id="clock"></div><div class="live"><i></i><span id="connection">连接中</span></div></div></header>
+<div id="content"></div>
+</main>
+</div>
+<div id="modal" class="overlay" hidden><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"><div class="dialog-head"><h2 id="dialogTitle"></h2><button class="icon-btn" id="closeModal" aria-label="关闭">×</button></div><div id="dialogBody"></div></div></div>
+<button class="exit-screen btn" data-act="exit-screen">退出大屏</button>
+<div id="toast" role="status" hidden></div>
+<script src="/timeline.js"></script>
+<script src="/extra.js"></script>
+<script src="/app.js"></script>
+</body></html>
