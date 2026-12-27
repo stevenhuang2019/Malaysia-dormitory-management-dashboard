@@ -609,3 +609,18 @@ body.modal-open{overflow:hidden}
  .ab-actions .btn{flex:1;text-align:center}
 }
 @media(prefers-reduced-motion:reduce){.at-track{animation:none}.alert-band.has-urgent .ab-pulse{animation:none}}
+
+/* v2.12 移动端可用性优化：输入框 16px 防 iOS 聚焦自动放大、办理流程四步窄屏完整显示、主按钮触控高度 ≥44px */
+@media(max-width:700px){
+ .field input,.field select,.field textarea{font-size:16px}
+ .dialog .form-actions .btn,.dialog button[type=submit]{min-height:44px;padding:11px 14px;font-size:14px}
+ .nav-toggle{min-height:40px}
+ .logout-btn{min-height:32px;padding:6px 12px}
+}
+@media(max-width:520px){
+ .flow:not(.compact){overflow-x:visible}
+ .flow:not(.compact) .flow-step{min-width:0;flex:1 1 0;padding:0 2px;font-size:10.5px}
+ .flow:not(.compact) .flow-owner{font-size:9.5px;letter-spacing:-.2px}
+ .flow:not(.compact) .flow-dot{width:26px;height:26px}
+ .flow:not(.compact) .flow-step::before{top:12px}
+}
