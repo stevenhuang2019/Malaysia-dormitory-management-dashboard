@@ -115,7 +115,7 @@ function withGitAuth(fn) {
 }
 
 function scanStaged() {
-  const diff = git(['diff', '--cached', '-U0', '--no-color']);
+  const diff = git(['-c', 'core.quotepath=false', 'diff', '--cached', '-U0', '--no-color']);
   const hits = [];
   let file = '';
   for (const line of (diff.stdout || '').split('\n')) {
@@ -233,7 +233,7 @@ async function main() {
 
   console.log('\n[2/6] 暂存改动并做敏感信息扫描…');
   gitOut(['add', '-A']);
-  const staged = gitOut(['diff', '--cached', '--name-only']).split('\n').filter(Boolean);
+  const staged = gitOut(['-c', 'core.quotepath=false', 'diff', '--cached', '--name-only']).split('\n').filter(Boolean);
   if (staged.length === 0) {
     console.log('  工作区没有新的改动，跳过提交。');
   } else {
