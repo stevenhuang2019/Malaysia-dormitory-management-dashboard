@@ -6,8 +6,9 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test",
-    "check": "node --check storage.js && node --check server.js && node --check domain.js && node --check operations.js && node --check notifications.js && node --check xlsx.js && for f in public/*.js; do node --check \"$f\" || exit 1; done && node --test",
-    "backup": "node scripts/backup.js"
+    "check": "node --check storage.js && node --check server.js && node --check domain.js && node --check operations.js && node --check notifications.js && node --check xlsx.js && node --check scripts/ship.mjs && for f in public/*.js; do node --check \"$f\" || exit 1; done && node --test",
+    "backup": "node scripts/backup.js",
+    "ship": "node scripts/ship.mjs"
   },
   "engines": {
     "node": ">=24"
