@@ -25,15 +25,19 @@ function candidates(state, req, excludeId) {
   const end = req.end || '9999-12-31';
   return state.rooms.filter(r=>r.active && (!req.apartmentId || r.apartmentId===req.apartmentId)).map(r=>{
     let reason = '';
+    const spans=[];
     for (const block of state.blocks || []) if (block.roomId===r.id && overlap(req.start,end,block.start,block.end)) reason='维修或停用';
     for (const b of state.bookings) {
       if (b.id===excludeId || b.status==='cancelled') continue;
       const room=state.rooms.find(x=>x.id===b.roomId);
       if (!room || room.apartmentId!==r.apartmentId) continue;
       if (!segments(b).some(([s,e])=>overlap(req.start,end,s,e))) continue;
-      if (r.id===b.roomId) reason='房间时间冲突';
+      if (r.id===b.roomId) spans.push(...segments(b));
+      if (r.id===b.roomId) {if(req.gender&&b.gender!==req.gender)reason='公寓性别限制';}
       else if (req.gender && b.gender!==req.gender) reason='公寓性别限制';
     }
+    const points=[req.start,...spans.map(x=>x[0]).filter(x=>x>req.start&&x<end)];
+    if(points.some(d=>spans.filter(([a,e])=>a<=d&&d<e).length>=(r.capacity||1))) reason='房间时间冲突';
     return {...r, available:!reason, reason};
   }).sort((a,b)=> Number(b.available)-Number(a.available) || a.name.localeCompare(b.name,'zh-CN'));
 }
@@ -135,7 +139,16 @@ function apply(state, action) {
     case 'unblock': {s.blocks=s.blocks.filter(b=>b.id!==p.id);log('取消房间停用');break;}
     case 'roomUpdate': {
       const r=s.rooms.find(x=>x.id===p.id);if(!r||!['主卧','次卧','其他'].includes(p.type)) throw Error('房间或房型无效');
-      r.type=p.type;log('修改房型 '+r.name);break;
+      const cap=p.capacity===undefined?r.capacity||1:Number(p.capacity);
+      if(!Number.isInteger(cap)||cap<1||cap>6)throw Error('床位数须为 1–6');
+      const own=s.bookings.filter(b=>b.roomId===r.id&&b.status!=='cancelled').flatMap(segments).filter(([,e])=>e>today());
+      if(own.some(([d])=>own.filter(([a,e])=>a<=d&&d<e).length>cap))throw Error('现有安排超过该床位数');
+      r.type=p.type;r.capacity=cap;log('修改房型 '+r.name);break;
+    }
+    case 'layout': {
+      const a=s.apartments.find(a=>a.id===p.id),img=String(p.image||'');
+      if(!a||img.length>300000||!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(img))throw Error('图片无效或过大');
+      a.layout=img;log('上传户型图 '+a.name);break;
     }
     case 'transfer': {
       const b=getBooking(),t=today(),from=s.rooms.find(r=>r.id===b.roomId),to=s.rooms.find(r=>r.id===p.roomId&&r.active);

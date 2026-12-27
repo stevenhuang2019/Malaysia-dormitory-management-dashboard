@@ -34,7 +34,7 @@ function conflicts(s,date=today()){
   const r=s.rooms.find(r=>r.id===b.roomId);if(!r)continue;
   for(const other of s.bookings.filter(x=>x.id!==b.id&&['confirmed','checked'].includes(x.status))){
    const rr=s.rooms.find(r=>r.id===other.roomId);if(!rr||rr.apartmentId!==r.apartmentId)continue;
-   if((rr.id===r.id||other.gender!==b.gender)&&segments(other).some(([a,e])=>overlap(date,'9999-12-31',a,e)))
+   if((rr.id===r.id&&s.bookings.filter(x=>x.id!==b.id&&x.roomId===r.id&&['confirmed','checked'].includes(x.status)&&segments(x).some(([a,e])=>overlap(date,'9999-12-31',a,e))).length>=(r.capacity||1)||other.gender!==b.gender)&&segments(other).some(([a,e])=>overlap(date,'9999-12-31',a,e)))
     out.push({overdueId:b.id,bookingId:other.id,roomId:other.roomId,start:other.start,reason:rr.id===r.id?'同房冲突':'公寓性别冲突'});
   }
  }

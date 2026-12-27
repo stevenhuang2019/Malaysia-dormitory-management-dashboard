@@ -62,7 +62,7 @@ const server=http.createServer(async(req,res)=>{
    throw Error('导出类型无效');
   }
   if(req.method==='POST'&&url.pathname==='/api/action'){
-   const action=await bodyOf(req);if(role!=='admin'&&action.type!=='request')adminOnly();await mutate(s=>ops.operate(s,action));return json(res,200,viewFor(role));
+   const action=await bodyOf(req,role==='admin'?400000:20000);if(role!=='admin'&&action.type!=='request')adminOnly();await mutate(s=>ops.operate(s,action));return json(res,200,viewFor(role));
   }
   if(req.method==='POST'&&url.pathname==='/api/import'){
    if(role!=='admin')adminOnly();
