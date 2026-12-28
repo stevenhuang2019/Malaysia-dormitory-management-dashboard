@@ -207,7 +207,8 @@ function summary(s,date=today()){
   checkins:logs.filter(l=>l.type==='checkin').length,extensions:logs.filter(l=>l.type==='extend').length,alerts:a.length,overdue:a.filter(b=>b.level==='overdue').length,alertItems:a,
   events:logs.map(l=>({at:l.at,message:l.message})),
   violations:vs.length,violationEvents:vs.reduce((n,p)=>n+p.count,0),hrFlagged:vs.filter(p=>p.hrFlag).length,violators:vs,
-  hotelGuests:(s.hotels||[]).filter(h=>h.status==='staying').length,hotelOverdue:(s.hotels||[]).filter(h=>h.status==='staying'&&h.end&&h.end<date).length};
+  hotelGuests:(s.hotels||[]).filter(h=>h.status==='staying').length,hotelOverdue:(s.hotels||[]).filter(h=>h.status==='staying'&&h.end&&h.end<date).length,
+  checkoutPending:pendingCheckoutRequests(s).length};
 }
 function reportHistory(s){
  const date=today(), rep={...(s.reports||{})};rep[date]=summary(s,date);
@@ -216,21 +217,90 @@ function reportHistory(s){
   return {date:d,total:r.total||0,free:r.free||0,occupied:r.occupied||0,reserved:r.reserved||0,blocked:r.blocked||0,queued:r.queued||0,pending:r.pending||0,newArrivals:r.newArrivals||0,checkins:r.checkins||0,extensions:r.extensions||0,alerts:r.alerts||0,overdue:r.overdue||0,violations:r.violations||0,hrFlagged:r.hrFlagged||0,hotelGuests:r.hotelGuests||0,pendingApprovals:r.pendingApprovals||0,overdueApprovals:r.overdueApprovals||0,events:(r.events||[]).length};
  });
 }
+/* ===== v2.13 办理退宿：在住人员信息表 + 员工发起→管理员审批 / 管理员直接确认 ===== */
+function stayTarget(s,kind,id){
+ if(kind==='hotel'){const h=(s.hotels||[]).find(x=>x.id===id&&x.status==='staying');if(!h)throw Error('该酒店居住记录不存在或已退宿');return h;}
+ const b=(s.bookings||[]).find(x=>x.id===id&&x.status==='checked');if(!b)throw Error('该人员不在住或已办理退宿');return b;
+}
+function checkoutDateError(s,kind,target,date){
+ if(!valid(date))throw Error('请填写有效的退房日期');
+ if(date>today())throw Error('退房日期不能晚于今天');
+ if(kind==='hotel'){if(target.checkIn&&date<target.checkIn)throw Error('退房日期不能早于酒店入住时间');}
+ else if(target.start&&date<=target.start)throw Error('退房日期须晚于入住日期');
+}
+function checkoutBoard(s,date=today()){
+ const pend=(s.checkouts||[]).filter(c=>c.status==='pending'),out=[];
+ for(const b of s.bookings||[])if(b.status==='checked'){
+  const r=(s.rooms||[]).find(x=>x.id===b.roomId),a=r&&(s.apartments||[]).find(x=>x.id===r.apartmentId);
+  const over=!!(b.end&&b.end<date),pc=pend.find(c=>c.kind==='booking'&&c.targetId===b.id);
+  out.push({key:'booking:'+b.id,kind:'booking',id:b.id,name:b.name,department:b.department||'',gender:b.gender||'',roomId:b.roomId||'',roomName:r?.name||'待分配',apartment:a?.name||'',stayStart:b.start||'',stayEnd:b.end||'',daysStayed:b.start?Math.max(0,Math.round((day(date)-day(b.start))/DAY)):0,overdue:over,overdueDays:over?Math.round((day(date)-day(b.end))/DAY):0,dueToday:!!(b.end&&b.end===date),source:b.source||'',pending:pc?{id:pc.id,date:pc.date,requestedAt:pc.requestedAt}:null});
+ }
+ for(const h of s.hotels||[])if(h.status==='staying'){
+  const over=!!(h.end&&h.end<date),pc=pend.find(c=>c.kind==='hotel'&&c.targetId===h.id),start=h.checkIn||h.start||'';
+  out.push({key:'hotel:'+h.id,kind:'hotel',id:h.id,name:h.name,department:h.department||'',gender:h.gender||'',roomId:'',roomName:'酒店居住',apartment:h.reason||'',stayStart:start,stayEnd:h.end||'',daysStayed:start?Math.max(0,Math.round((day(date)-day(start))/DAY)):0,overdue:over,overdueDays:over?Math.round((day(date)-day(h.end))/DAY):0,dueToday:!!(h.end&&h.end===date),source:'hotel',pending:pc?{id:pc.id,date:pc.date,requestedAt:pc.requestedAt}:null});
+ }
+ return out.sort((a,b)=>Number(b.overdue)-Number(a.overdue)||Number(b.dueToday)-Number(a.dueToday)||String(a.roomName).localeCompare(String(b.roomName),'zh-CN')||String(a.name).localeCompare(String(b.name),'zh-CN'));
+}
+function pendingCheckoutRequests(s){
+ const board=checkoutBoard(s);
+ return (s.checkouts||[]).filter(c=>c.status==='pending').map(c=>{
+  const it=board.find(x=>x.kind===c.kind&&x.id===c.targetId);if(!it)return null;
+  return {id:c.id,kind:c.kind,targetId:c.targetId,name:c.name,department:it.department,gender:it.gender,roomName:it.roomName,date:c.date,stayStart:it.stayStart,stayEnd:it.stayEnd,overdue:it.overdue,overdueDays:it.overdueDays,requestedAt:c.requestedAt,requestedByRole:c.requestedByRole||'staff'};
+ }).filter(Boolean).sort((a,b)=>String(a.requestedAt||'').localeCompare(String(b.requestedAt||'')));
+}
+function checkoutHistory(s){
+ return (s.checkouts||[]).filter(c=>c.status!=='pending').slice().sort((a,b)=>String(b.handledAt||'').localeCompare(String(a.handledAt||''))).slice(0,8).map(c=>({id:c.id,kind:c.kind,name:c.name,roomName:c.roomName||'',date:c.date,status:c.status,requestedByRole:c.requestedByRole||'staff',handledAt:c.handledAt||'',rejectReason:c.rejectReason||'',auto:!!c.auto}));
+}
 function view(s,channels={}){
  const {reports,...visible}=s;
  const sum=summary(s),history=reportHistory(s),t=today(),plan=hotelPlan(s);
  const hotels=(s.hotels||[]).map(h=>{const rng=hotelMoveRange(h,t);return {...h,daysStayed:h.checkIn?Math.max(0,Math.round((day(t)-day(h.checkIn))/DAY)):0,moveStart:rng.start,moveEnd:rng.end,nodes:recordNodes(s,'hotel',h,t)};});
  const bookings=(s.bookings||[]).map(b=>({...b,nodes:recordNodes(s,'booking',b,t)}));
  const requests=(s.requests||[]).map(q=>({...q,nodes:recordNodes(s,'request',q,t)}));
- return {...visible,requests,bookings,hotels,hotelPlan:plan,reportDates:history.map(r=>r.date),reportHistory:history,weekly:weeklyViolations(s,t),queueBoard:queueBoard(s,t),workflow:workflow(s),settings:settings(s),queuePlan:queuePlan(s),summary:sum,channels, deliveries:(s.deliveries||[]).filter(d=>d.channel==='email').slice(-30).reverse()};
+ return {...visible,requests,bookings,hotels,hotelPlan:plan,reportDates:history.map(r=>r.date),reportHistory:history,weekly:weeklyViolations(s,t),queueBoard:queueBoard(s,t),checkoutBoard:checkoutBoard(s,t),checkoutRequests:pendingCheckoutRequests(s),checkoutHistory:checkoutHistory(s),workflow:workflow(s),settings:settings(s),queuePlan:queuePlan(s),summary:sum,channels, deliveries:(s.deliveries||[]).filter(d=>d.channel==='email').slice(-30).reverse()};
 }
 function submitRequest(state,p){
  const s=apply(state,{type:'request',payload:p}),q=s.requests.at(-1);
  if(!candidates(s,q).some(r=>r.available)){q.status='queued';q.queuedAt=new Date().toISOString();s.logs.unshift({id:uid(),at:new Date().toISOString(),type:'queue',message:'无可用房源，自动加入排队'});}
  return s;
 }
-function operate(state,action){
- const p=action.payload||{};
+function operate(state,action,who='admin'){
+ const p=action.payload||{},role=who==='staff'?'staff':'admin';
+ if(action.type==='checkoutRequest'){
+  const kind=p.kind==='hotel'?'hotel':'booking',date=String(p.date||p.end||''),target=stayTarget(state,kind,p.id);
+  checkoutDateError(state,kind,target,date);
+  const roomName=kind==='hotel'?'酒店居住':((state.rooms||[]).find(r=>r.id===target.roomId)?.name||'待分配'),now=new Date().toISOString();
+  if(role==='admin'){
+   const s=apply(state,{type:kind==='hotel'?'hotelCheckout':'checkout',payload:kind==='hotel'?{id:p.id,date}:{id:p.id,end:date}});
+   (s.checkouts||=[]).unshift({id:uid(),kind,targetId:p.id,name:target.name,roomName,date,status:'approved',requestedByRole:'admin',requestedBy:'管理员',requestedAt:now,approvedBy:workflow(s).approvers.checkout||'管理员',approvedAt:now,handledAt:now,auto:true});
+   s.logs.unshift({id:uid(),at:now,type:'flow',message:'办理退宿（管理员直接确认）：'+target.name+' · '+roomName+' · 退房日期 '+date+'，流程完成并释放房间'});
+   return s;
+  }
+  if((state.checkouts||[]).some(c=>c.status==='pending'&&c.kind===kind&&c.targetId===p.id))throw Error('该人员已有待审批的退宿申请，请等待管理员处理');
+  const s=structuredClone(state);(s.checkouts||=[]).unshift({id:uid(),kind,targetId:p.id,name:target.name,roomName,date,status:'pending',requestedByRole:'staff',requestedBy:'员工',requestedAt:now});
+  s.logs.unshift({id:uid(),at:now,type:'checkoutRequest',message:'员工提交退宿申请：'+target.name+' · '+roomName+' · 退房日期 '+date+'，待管理员审批'});
+  return s;
+ }
+ if(action.type==='approveCheckout'){
+  if(role!=='admin')throw Error('需要管理员权限');
+  const c=(state.checkouts||[]).find(x=>x.id===p.id&&x.status==='pending');if(!c)throw Error('退宿申请不存在或已处理');
+  const now=new Date().toISOString();
+  let target;try{target=stayTarget(state,c.kind,c.targetId);}catch(e){throw Error('该人员已办理退宿或不在住，申请已失效，可驳回或忽略');}
+  checkoutDateError(state,c.kind,target,c.date);
+  const out=apply(state,{type:c.kind==='hotel'?'hotelCheckout':'checkout',payload:c.kind==='hotel'?{id:c.targetId,date:c.date}:{id:c.targetId,end:c.date}});
+  const rec=out.checkouts.find(x=>x.id===c.id);Object.assign(rec,{status:'approved',approvedBy:workflow(out).approvers.checkout||'管理员',approvedAt:now,handledAt:now});
+  out.logs.unshift({id:uid(),at:now,type:'flow',message:'流程流转：管理员批准退宿申请 '+c.name+' · '+(c.roomName||'')+' · 退房日期 '+c.date+'，流程结束并释放房间'});
+  return out;
+ }
+ if(action.type==='rejectCheckout'){
+  if(role!=='admin')throw Error('需要管理员权限');
+  const c=(state.checkouts||[]).find(x=>x.id===p.id&&x.status==='pending');if(!c)throw Error('退宿申请不存在或已处理');
+  const reason=String(p.reason||'').trim().slice(0,120)||'未填写原因',now=new Date().toISOString();
+  const s=structuredClone(state),rec=s.checkouts.find(x=>x.id===c.id);
+  Object.assign(rec,{status:'rejected',rejectReason:reason,rejectedBy:workflow(s).approvers.checkout||'管理员',rejectedAt:now,handledAt:now});
+  s.logs.unshift({id:uid(),at:now,type:'flow',message:'管理员驳回退宿申请：'+c.name+' · '+(c.roomName||'')+' · 原因：'+reason});
+  return s;
+ }
  if(action.type==='approve'&&!p.hotel){
   const q=state.requests.find(q=>q.id===p.id),plan=queuePlan(state);
   if(q?.status==='queued'&&plan[q.id]!==p.roomId)throw Error('请按排队匹配建议分配，或先移出队列');
@@ -386,5 +456,5 @@ function jobs(s,date,hour,channels){
  }
  return out;
 }
-module.exports={settings,queuePlan,requestCandidates,alerts,conflicts,expireQueue,summary,view,reportHistory,operate,parseCSV,importRequests,importRows,csv,reportCSV,reportRows,requestCSV,jobs,notificationText,syncViolations,violators,mergeViolations,liveViolations,hotelPlan,workflow,pendingApprovals,recordNodes,queueBoard,weeklyViolations,weeklyRows,weeklyCSV,VIOLATION_LABELS,NODE_LABELS};
+module.exports={settings,queuePlan,requestCandidates,alerts,conflicts,expireQueue,summary,view,reportHistory,operate,parseCSV,importRequests,importRows,csv,reportCSV,reportRows,requestCSV,jobs,notificationText,syncViolations,violators,mergeViolations,liveViolations,hotelPlan,workflow,pendingApprovals,recordNodes,queueBoard,weeklyViolations,weeklyRows,weeklyCSV,checkoutBoard,pendingCheckoutRequests,checkoutHistory,VIOLATION_LABELS,NODE_LABELS};
 function weeklyCSV(s,date=today()){return csv(weeklyRows(s,date));}

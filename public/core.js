@@ -4,7 +4,7 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const DAY=86400000, day=s=>Date.parse(s+'T00:00:00Z'), add=(s,n)=>new Date(day(s)+n*DAY).toISOString().slice(0,10);
 const today=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const g=t=>p.find(x=>x.type===t).value;return g('year')+'-'+g('month')+'-'+g('day')};
-let state, page='overview', calendarStart=today(), calendarDays=14, timelineMode='chart', selectedChartDay=today(), calendarApartment='', modalHandler, matchTimer, matchVersion=0, overviewTab='timeline', overviewAuto=true, overviewTimer=null, bootTimer=null, lastFocus=null, sse=null;
+let state, page='overview', calendarStart=today(), calendarDays=14, timelineMode='chart', selectedChartDay=today(), calendarApartment='', modalHandler, modalLive=null, matchTimer, matchVersion=0, overviewTab='timeline', overviewAuto=true, overviewTimer=null, bootTimer=null, lastFocus=null, sse=null;
 const navItems=[['overview','总览大屏'],['calendar','房间入住日历'],['request','申请住宿'],['requests','申请审核'],['progress','进度查询'],['queue','房源排队'],['alerts','预警中心'],['bookings','入住记录'],['reports','日报与报表'],['transfer','批量导入导出'],['resources','资源设置'],['notifications','推送设置']];
 const paths={
  overview:'M3 3h8v8H3z M14 3h7v5h-7z M14 11h7v10h-7z M3 14h8v7H3z',
@@ -24,7 +24,7 @@ const icon=k=>'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentC
 function clockTick(){const el=$('#clock');if(el)el.textContent=new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Kuala_Lumpur',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date())+' MYT';}
 setInterval(clockTick,15000);clockTick();
 const badge=(label,kind='')=>'<span class="badge '+kind+'">'+esc(label)+'</span>';
-const staffActs=['go','new-request','match','screen','calendar-apartment','chart-mode','chart-day','cal-prev','cal-next','cal-today','cal-days','overview-tab','overview-auto','room-card','room-calendar','layout-view','layout-edit','retry'];
+const staffActs=['go','new-request','match','screen','calendar-apartment','chart-mode','chart-day','cal-prev','cal-next','cal-today','cal-days','overview-tab','overview-auto','room-card','room-calendar','layout-view','layout-edit','retry','checkout-board','checkout-apply'];
 const btn=(label,act,id='',cls='')=>state?.role==='staff'&&!staffActs.includes(act)?'':'<button class="btn '+cls+'" data-act="'+act+'" data-id="'+esc(id)+'">'+esc(label)+'</button>';
 const section=(title,sub,body,extra='')=>'<section class="panel"><div class="panel-head"><div><h2>'+title+'</h2><p class="sub">'+sub+'</p></div>'+extra+'</div>'+body+'</section>';
 function toast(msg,type){const el=$('#toast');el.textContent=msg;el.dataset.type=type||'ok';el.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.hidden=true,type==='error'?5000:3500)}
@@ -38,9 +38,9 @@ async function action(type,payload,msg){state=await api('/api/action',{type,payl
 function syncTitle(){const t=$('#title');if(t)t.textContent=page==='request'?'申请住宿':navItems.find(x=>x[0]===page)?.[1]||'住宿总览';}
 function setMobileNav(open){const sb=$('#sidebar'),t=$('#navToggle');if(!sb||!t)return;sb.classList.toggle('open',!!open);t.setAttribute('aria-expanded',String(!!open));const l=t.querySelector('.nav-toggle-text'),i=t.querySelector('.nav-toggle-ico');if(l)l.textContent=open?'收起':'菜单';if(i)i.textContent=open?'✕':'☰';}
 function navigate(p){setMobileNav(false);closeModal();page=p;if(p==='overview')overviewAuto=true;render();window.scrollTo({top:0,behavior:'smooth'});}
-function openModal(title,html,handler){
+function openModal(title,html,handler,live){
  lastFocus=document.activeElement;
- $('#dialogTitle').textContent=title;$('#dialogBody').innerHTML=html;$('#modal').hidden=false;modalHandler=handler;document.body.classList.add('modal-open');
+ $('#dialogTitle').textContent=title;$('#dialogBody').innerHTML=html;$('#modal').hidden=false;modalHandler=handler;modalLive=live||null;document.body.classList.add('modal-open');
  requestAnimationFrame(()=>{
   if($('#modal').hidden)return;
   const input=$('#dialogBody input:not([type=hidden]):not([hidden]):not([type=radio]), #dialogBody select, #dialogBody textarea');
@@ -48,7 +48,7 @@ function openModal(title,html,handler){
  });
  const f=$('#dialogBody form');if(f)f.onsubmit=async e=>{e.preventDefault();const submit=f.querySelector('[type=submit]');if(submit)submit.disabled=true;try{await handler?.(Object.fromEntries(new FormData(f)))}catch(err){toast(err.message,'error')}finally{if(submit)submit.disabled=false}};
 }
-function closeModal(){if($('#modal').hidden)return;$('#modal').hidden=true;document.body.classList.remove('modal-open');matchVersion++;clearTimeout(matchTimer);if(state&&!document.body.classList.contains('logged-out'))syncTitle();if(lastFocus&&lastFocus.isConnected)try{lastFocus.focus({preventScroll:true})}catch(e){}lastFocus=null;}
+function closeModal(){if($('#modal').hidden)return;$('#modal').hidden=true;document.body.classList.remove('modal-open');modalLive=null;matchVersion++;clearTimeout(matchTimer);if(state&&!document.body.classList.contains('logged-out'))syncTitle();if(lastFocus&&lastFocus.isConnected)try{lastFocus.focus({preventScroll:true})}catch(e){}lastFocus=null;}
 $('#closeModal').onclick=closeModal;
 $('#modal').addEventListener('click',e=>{if(e.target===$('#modal'))closeModal()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeModal();setMobileNav(false);}});

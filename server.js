@@ -56,7 +56,7 @@ function loginRole(req,p){
 function cookieHeader(req,token,maxAge){return 'residence_sid='+token+'; HttpOnly; Path=/; SameSite=Lax; Max-Age='+maxAge+((req.headers['x-forwarded-proto']==='https'||req.socket.encrypted)?'; Secure':'');}
 function viewFor(role){
  const v={...ops.view(state,channels),role};if(role==='admin')return v;
- return {...v,hotels:[],hotelPlan:{},bookings:v.bookings.map(b=>({...b,name:'已安排',requestId:undefined,nodes:undefined})),requests:[],logs:[],deliveries:[],transfers:[],weekly:[],reportDates:[],reportHistory:[],queuePlan:{},queueBoard:{queued:[],unassigned:[],hotel:[],total:0,counts:{queued:0,unassigned:0,hotel:0}},settings:{...v.settings,recipients:''},summary:{...v.summary,alertItems:[],events:[],conflicts:[],violators:[],violations:0,violationEvents:0,hrFlagged:0,hotelGuests:0,hotelOverdue:0,approvalItems:[],pendingApprovals:0,overdueApprovals:0}};
+ return {...v,hotels:[],hotelPlan:{},bookings:v.bookings.map(b=>({...b,name:'已安排',requestId:undefined,nodes:undefined})),requests:[],logs:[],deliveries:[],transfers:[],weekly:[],reportDates:[],reportHistory:[],checkoutRequests:[],checkoutHistory:[],queuePlan:{},queueBoard:{queued:[],unassigned:[],hotel:[],total:0,counts:{queued:0,unassigned:0,hotel:0}},settings:{...v.settings,recipients:''},summary:{...v.summary,alertItems:[],events:[],conflicts:[],violators:[],violations:0,violationEvents:0,hrFlagged:0,hotelGuests:0,hotelOverdue:0,approvalItems:[],pendingApprovals:0,overdueApprovals:0}};
 }
 const adminOnly=()=>{throw Error('需要管理员权限')};
 async function bodyOf(req,limit=20000){req.setEncoding('utf8');let body='';for await(const chunk of req){body+=chunk;if(body.length>limit)throw Error('请求内容过大');}return JSON.parse(body);}
@@ -126,7 +126,7 @@ const server=http.createServer(async(req,res)=>{
    return json(res,200,{ok,result,state:viewFor(role)});
   }
   if(req.method==='POST'&&url.pathname==='/api/action'){
-   const action=await bodyOf(req,role==='admin'?400000:20000);if(role!=='admin'&&action.type!=='request')adminOnly();await mutate(s=>ops.operate(s,action));return json(res,200,viewFor(role));
+   const action=await bodyOf(req,role==='admin'?400000:20000);if(role!=='admin'&&!['request','checkoutRequest'].includes(action.type))adminOnly();await mutate(s=>ops.operate(s,action,role));return json(res,200,viewFor(role));
   }
   if(req.method==='POST'&&url.pathname==='/api/import'){
    if(role!=='admin')adminOnly();

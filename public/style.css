@@ -624,3 +624,42 @@ body.modal-open{overflow:hidden}
  .flow:not(.compact) .flow-dot{width:26px;height:26px}
  .flow:not(.compact) .flow-step::before{top:12px}
 }
+
+/* v2.13 办理退宿：总览快捷入口、在住人员下钻表、员工申请→管理员审批 / 管理员直接确认 */
+.hero-checkout{position:relative}
+.hero-checkout.has-pending{border-color:#c98434;background:#3a2a12;color:#ffd58f}
+.btn-count{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:20px;background:#e0562f;color:#fff;font-size:11px;font-style:normal;font-weight:700;line-height:1;margin-left:2px}
+.co-wrap{display:grid;gap:8px}
+.co-stats{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:2px}
+.co-stats b{font-size:24px}
+.co-sec{font-size:14px;margin:8px 0 2px;color:#e8f4ff}
+.co-pending-list{display:grid;gap:8px}
+.co-pending{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #8a6a34;background:linear-gradient(150deg,#2c2416,#152130);border-radius:11px;padding:11px 12px}
+.co-pending-main{display:flex;align-items:center;gap:10px;min-width:0}
+.co-avatar{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;background:#4a3520;color:#ffd58f;font-size:12px;font-weight:700;border:1px solid #8a6a34}
+.co-pending-main b{display:block;font-size:14px}
+.co-pending-main b small{font-size:12px;font-weight:500;color:#e9c894}
+.co-pending-main small{display:block;font-size:12px;color:#e9c894;margin-top:2px;line-height:1.5}
+.co-pending-main small b{display:inline;font-size:12px;color:#fff;font-variant-numeric:tabular-nums}
+.co-pending-acts{display:flex;gap:6px;flex-wrap:wrap}
+.co-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.co-card{margin-bottom:0}
+.co-card h3 small{font-size:12px;color:#a9c2d3;font-weight:500}
+.co-card .guest-meta{grid-template-columns:repeat(4,minmax(0,1fr));margin:9px 0 4px}
+.co-card .guest-meta b{font-size:12.5px;display:block}
+.co-card .guest-meta small{display:block;font-size:10px;color:#9fb2c8;font-weight:400;margin-top:1px}
+.co-hotel{border-color:#4b3d78;background:linear-gradient(150deg,#16213a,#101c2e)}
+.co-actions{display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin-top:6px}
+.co-pending-tag{font-size:12px;color:#ffd58f;background:#3a2f1c;border:1px solid #7a5c2c;border-radius:8px;padding:6px 9px;line-height:1.5}
+.co-pending-tag b{color:#fff;font-variant-numeric:tabular-nums}
+.co-warn{color:#ffb2b6;font-weight:600}
+.dialog:has(.co-wrap){width:min(880px,100%)}
+.ab-card.co{border-color:#8a6a34;background:linear-gradient(150deg,#2c2416,#152130)}
+@media(max-width:700px){
+ .co-grid{grid-template-columns:1fr}
+ .co-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .co-card .guest-meta{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .co-actions .btn{flex:1 1 auto;min-height:40px}
+ .co-pending-acts{width:100%}
+ .co-pending-acts .btn{flex:1 1 0;min-height:40px}
+}

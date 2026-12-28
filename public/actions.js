@@ -125,6 +125,80 @@ function hotelMatchAfterCheckout(roomId,guests){
   }).join('')+'<div class="actions conflict-actions">'+btn('稍后处理','close-modal')+'</div>');
 }
 
+/* ---------- v2.13 办理退宿：在住人员信息表、员工提交→管理员审批 / 管理员直接确认 ---------- */
+function checkoutBoardItems(){return state.checkoutBoard||[];}
+function checkoutStateBadge(it){
+ if(it.overdue)return badge('超期 '+it.overdueDays+' 天','blocked');
+ if(it.dueToday)return badge('今日到期','confirmed');
+ return it.kind==='hotel'?badge('酒店居住','hotel'):badge('在住','checked');
+}
+function checkoutPendingRow(c){
+ return '<div class="co-pending"><div class="co-pending-main"><span class="co-avatar" aria-hidden="true">退</span><div><b>'+esc(c.name)+' <small>'+esc(c.gender||'')+' · '+esc(c.department||'—')+'</small></b><small>'+esc(c.roomName||'')+' · 申请退房日期 <b>'+esc(c.date)+'</b>'+(c.overdue?' · 已超期 '+c.overdueDays+' 天':'')+' · 员工发起 · '+esc(String(c.requestedAt||'').slice(11,16))+' 提交</small></div></div><div class="co-pending-acts"><button type="button" class="btn primary" data-act="approve-checkout" data-id="'+esc(c.id)+'">通过</button><button type="button" class="btn" data-act="reject-checkout" data-id="'+esc(c.id)+'">驳回</button></div></div>';
+}
+function checkoutStayCard(it){
+ const place=(it.kind==='hotel'?'<b>酒店居住</b>':('<b>'+esc(it.roomName||'待分配')+'</b>'+(it.apartment?'<small>'+esc(it.apartment)+'</small>':'')));
+ const action=it.pending
+  ? '<div class="co-pending-tag">退宿审批中 · 申请退房日期 <b>'+esc(it.pending.date)+'</b> · 等待管理员审批</div>'
+  : '<button type="button" class="btn primary" data-act="checkout-apply" data-id="'+esc(it.key)+'">办理退房</button>';
+ return '<div class="item co-card'+(it.overdue?' critical-item':'')+(it.kind==='hotel'?' co-hotel':'')+'">'+
+  '<div class="item-top"><h3>'+esc(it.name)+' <small>'+esc(it.gender||'')+' · '+esc(it.department||'—')+'</small></h3>'+checkoutStateBadge(it)+'</div>'+
+  '<div class="guest-meta"><div><small>'+(it.kind==='hotel'?'居住地点':'房间 / 公寓')+'</small>'+place+'</div><div><small>入住日期</small><b>'+esc(it.stayStart||'—')+'</b></div><div><small>预计退房</small><b>'+esc(it.stayEnd||'长期')+'</b></div><div><small>已住</small><b>'+it.daysStayed+' 天</b></div></div>'+
+  '<div class="co-actions">'+action+'</div></div>';
+}
+function checkoutBoardHtml(){
+ const items=checkoutBoardItems(),isAdmin=state.role==='admin',reqs=isAdmin?(state.checkoutRequests||[]):[];
+ const hotel=items.filter(x=>x.kind==='hotel').length,over=items.filter(x=>x.overdue).length;
+ const stats='<div class="mini-stats co-stats"><div><small>当前在住人员</small><b>'+items.length+'</b></div><div><small>公寓入住</small><b>'+(items.length-hotel)+'</b></div><div><small>酒店居住</small><b>'+hotel+'</b></div><div><small>超期未退</small><b>'+over+'</b></div></div>';
+ const notice=isAdmin
+  ? '<div class="notice full">管理员办理退房：确认后<b>立即生效</b>，房间即时释放并联动刷新房态、到期预警与统计。员工发起的退宿申请在上方待审批区处理。</div>'
+  : '<div class="notice full">员工办理退房：选择在住人员并填写实际退房日期，提交后<b>自动流转至管理员审批</b>；审批通过后释放房间并联动刷新房态与统计。</div>';
+ const pending=isAdmin&&reqs.length?'<h3 class="co-sec">待审批退宿申请（'+reqs.length+'）</h3><div class="co-pending-list">'+reqs.map(checkoutPendingRow).join('')+'</div>':'';
+ const list=items.length?'<h3 class="co-sec">'+(isAdmin?'全部在住人员':'在住人员信息表')+'（'+items.length+'）</h3><div class="co-grid">'+items.map(checkoutStayCard).join('')+'</div>':'<div class="empty-state">当前没有在住人员</div>';
+ return '<div class="co-wrap">'+stats+notice+pending+list+'<p class="footnote">退房日期不晚于今天；超过预计退房日期退房将按规则记录「超时未退宿」违规。入住人员信息仅用于办理退宿，请勿外传。</p></div>';
+}
+function checkoutBoardModal(){
+ openModal('办理退宿 · 在住人员',checkoutBoardHtml(),undefined,()=>{if(!$('#modal').hidden&&$('#dialogTitle').textContent==='办理退宿 · 在住人员')$('#dialogBody').innerHTML=checkoutBoardHtml();});
+}
+function checkoutApplyForm(key){
+ const it=checkoutBoardItems().find(x=>x.key===key);
+ if(!it){toast('该人员已不在住或已退宿','error');checkoutBoardModal();return;}
+ if(it.pending){toast('该人员已有待审批的退宿申请','error');checkoutBoardModal();return;}
+ const isAdmin=state.role==='admin';
+ const info='<div class="notice full"><b>'+esc(it.name)+'</b>（'+esc(it.gender||'')+' · '+esc(it.department||'—')+'）<br>'+(it.kind==='hotel'?'酒店居住':'房间 '+esc(it.roomName||'')+(it.apartment?' · '+esc(it.apartment):''))+' · 入住 '+esc(it.stayStart||'—')+' · 预计退房 '+esc(it.stayEnd||'长期')+' · 已住 '+it.daysStayed+' 天'+(it.overdue?'<br><span class="co-warn">已超期 '+it.overdueDays+' 天，按规则将记录「超时未退宿」违规并联动 HR 统计</span>':'')+'</div>';
+ const tip=isAdmin?'<div class="notice full">管理员提交后<b>直接确认退房并释放房间</b>，总览房态、预警与报表实时更新。</div>':'<div class="notice full">提交后进入<b>管理员审批</b>；审批通过前该人员仍显示为在住，房间不释放。</div>';
+ openModal((isAdmin?'办理退房 · ':'申请退宿 · ')+it.name,
+  form(info+'<label class="field full">实际退房日期<input name="date" type="date" value="'+today()+'" max="'+today()+'" required></label>'+tip,(isAdmin?'确认办理退房':'提交退宿申请')),
+  async p=>{await submitCheckoutRequest(key,p.date);});
+}
+async function submitCheckoutRequest(key,date){
+ const it=checkoutBoardItems().find(x=>x.key===key);if(!it)throw Error('该人员已不在住或已退宿');
+ const isAdmin=state.role==='admin',rid=it.kind==='booking'?it.roomId:'',name=it.name;
+ state=await api('/api/action',{type:'checkoutRequest',payload:{kind:it.kind,id:it.id,date}});
+ render();
+ if(isAdmin){
+  toast('已办理退房 · '+name+(it.kind==='hotel'?'（酒店退宿）':'，房间已释放'));
+  if(rid){const guests=hotelGuests().filter(h=>((state.hotelPlan||{})[h.id]||[]).some(r=>r.id===rid));if(guests.length){hotelMatchAfterCheckout(rid,guests);return;}}
+ }else toast('已提交退宿申请 · '+name+'，等待管理员审批');
+ checkoutBoardModal();
+}
+function approveCheckoutRequest(id){
+ const c=(state.checkoutRequests||[]).find(x=>x.id===id);if(!c){toast('该退宿申请已处理','error');checkoutBoardModal();return;}
+ const item=(state.checkoutBoard||[]).find(x=>x.kind===c.kind&&x.id===c.targetId),rid=c.kind==='booking'?(item?.roomId||''):'';
+ openModal('通过退宿申请',form('<div class="notice full">确认通过 <b>'+esc(c.name)+'</b> 的退宿申请？<br>'+esc(c.roomName||'')+' · 实际退房日期 <b>'+esc(c.date)+'</b><br>通过后立即办理退房并释放房间，房态与总览实时刷新。</div>','确认通过（办理退房）'),async()=>{
+  state=await api('/api/action',{type:'approveCheckout',payload:{id}});
+  render();toast('已通过退宿申请 · '+c.name+(rid?'，房间已释放':'（酒店退宿）'));
+  if(rid){const guests=hotelGuests().filter(h=>((state.hotelPlan||{})[h.id]||[]).some(r=>r.id===rid));if(guests.length){hotelMatchAfterCheckout(rid,guests);return;}}
+  checkoutBoardModal();
+ });
+}
+function rejectCheckoutRequest(id){
+ const c=(state.checkoutRequests||[]).find(x=>x.id===id);if(!c){toast('该退宿申请已处理','error');checkoutBoardModal();return;}
+ openModal('驳回退宿申请',form('<div class="notice full">驳回 <b>'+esc(c.name)+'</b>（'+esc(c.roomName||'')+'）的退宿申请，退房日期 '+esc(c.date)+'；该人员保持入住状态。</div>'+field('驳回原因','reason','text','',true,true),'确认驳回'),async p=>{
+  state=await api('/api/action',{type:'rejectCheckout',payload:{id,reason:p.reason}});
+  render();toast('已驳回退宿申请 · '+c.name);checkoutBoardModal();
+ });
+}
+
 /* ---------- v2.12 到期预警全部明细表、流程节点审批与节点负责人配置 ---------- */
 function alertAllModal(){
  const m=state.summary,alerts=(m.alertItems||[]).slice().sort((a,b)=>a.days-b.days),gs=hotelGuests(),ap=m.approvalItems||[];
@@ -198,6 +272,10 @@ async function handle(act,id){
  case 'checkin':return action('checkin',{id},'已确认入住');
  case 'cancel':return simpleForm('取消预订','<p class="full">确认取消此预订并释放房间？</p>','cancel',id,'确认取消');
  case 'checkout':return checkoutForm(id);
+ case 'checkout-board':return checkoutBoardModal();
+ case 'checkout-apply':return checkoutApplyForm(id);
+ case 'approve-checkout':return approveCheckoutRequest(id);
+ case 'reject-checkout':return rejectCheckoutRequest(id);
  case 'alert-all':return alertAllModal();
  case 'node-approve':{
   const [kind,rid,node]=String(id).split('|');

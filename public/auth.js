@@ -45,7 +45,7 @@ function connectEvents(){
  sse=new EventSource('/api/events');
  sse.onopen=()=>{if(!state){refresh();return;}setConn('实时连接');};
  sse.onerror=()=>setConn('连接恢复中');
- sse.addEventListener('update',async()=>{try{state=await api('/api/state');if($('#modal').hidden&&page!=='progress')render();}catch(e){if(e.unauthorized)showLogin('登录已过期，请重新登录');else toast('同步失败，正在重试…','error');}});
+ sse.addEventListener('update',async()=>{try{state=await api('/api/state');if(!$('#modal').hidden){if(modalLive)modalLive();}else if(page!=='progress')render();}catch(e){if(e.unauthorized)showLogin('登录已过期，请重新登录');else toast('同步失败，正在重试…','error');}});
 }
 async function refresh(){
  try{state=await api('/api/state');clearTimeout(bootTimer);setConn('实时连接');render();return true;}
