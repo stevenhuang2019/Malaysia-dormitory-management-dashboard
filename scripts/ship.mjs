@@ -10,7 +10,11 @@
  *   GH_PUSH_TOKEN=github_pat_xxx npm run ship -- -m "..."
  *       本机没有 git 凭据时，用环境变量传临时 PAT（只在本进程内通过临时 askpass 使用，不落盘、不写入 git 配置）
  *   RENDER_API_KEY=rnd_xxx npm run ship
- *       可选：推送后通过 Render API 等待「本次提交」部署 live 再验收 /health；不设则仅轮询 /health
+ *       可选：推送后通过 Render API 主动触发部署并等待 live，再验收 /health；
+ *       未设环境变量时会自动读取 ~/Downloads/render_api_key.txt（可用 RENDER_API_KEY_FILE 指定路径）；
+ *       都没有则只轮询 /health
+ *   说明：Render 对该仓库的 GitHub 自动部署（autoDeployTrigger=commit）实际未生效，
+ *        因此脚本在推送后调用 Render API 触发本次提交的部署作为兜底。
  *   npm run ship -- --dry-run          只跑 check 并展示待提交内容，不提交、不推送
  *   npm run ship -- --no-wait          推送后不等线上验收
  *   npm run ship -- --no-secret-scan   跳过敏感信息扫描（默认会拦截 PAT / Render Key / 带密码连接串）
@@ -70,7 +74,8 @@ function usage() {
 
 环境变量：
   GH_PUSH_TOKEN=github_pat_xxx   临时 PAT（不落盘、不写入 git 配置；不设则用系统 git 凭据）
-  RENDER_API_KEY=rnd_xxx         可选，等待 Render 部署本次提交 live 后再验收
+  RENDER_API_KEY=rnd_xxx         推送后触发 Render 部署并等待 live；不设则读 ~/Downloads/render_api_key.txt
+  RENDER_API_KEY_FILE=/path      自定义 Render API Key 文件路径
 `);
 }
 function stamp() {
@@ -143,43 +148,79 @@ function printHealth(h) {
   else console.log(`  /health 暂不可达（${h.err || 'HTTP ' + h.status}）`);
 }
 
+/** Render API Key：优先环境变量，其次 RENDER_API_KEY_FILE / ~/Downloads/render_api_key.txt */
+function renderKey() {
+  const env = (process.env.RENDER_API_KEY || '').trim();
+  if (env) return env;
+  const file = (process.env.RENDER_API_KEY_FILE || '').trim() || path.join(os.homedir(), 'Downloads', 'render_api_key.txt');
+  try {
+    const v = fs.readFileSync(file, 'utf8').trim();
+    if (v) return v;
+  } catch {}
+  return '';
+}
+
+async function renderApi(key, method, apiPath, body) {
+  const res = await fetch(`https://api.render.com/v1${apiPath}`, {
+    method,
+    headers: { Authorization: `Bearer ${key}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(20000),
+  });
+  let j = null;
+  try { j = await res.json(); } catch {}
+  return { status: res.status, ok: res.ok, j };
+}
+
 async function verifyOnline(sha, pkg) {
-  const renderKey = (process.env.RENDER_API_KEY || '').trim();
+  const renderKeyVal = renderKey();
   const deadline = Date.now() + TIMEOUT * 1000;
   const short = sha.slice(0, 7);
 
-  if (renderKey) {
-    console.log(`\n[6/6] 等待 Render 自动部署提交 ${short} 上线（最长 ${TIMEOUT}s）…`);
+  if (renderKeyVal) {
+    console.log(`\n[6/6] 触发 Render 部署提交 ${short} 并等待上线（最长 ${TIMEOUT}s）…`);
+    let depId = '';
+    try {
+      const list = await renderApi(renderKeyVal, 'GET', `/services/${SERVICE_ID}/deploys?limit=8`);
+      if (list.status === 401 || list.status === 403) {
+        fail('RENDER_API_KEY 无效或无权限（HTTP ' + list.status + '），请检查后重试，改用仅 /health 轮询。');
+      }
+      const items = Array.isArray(list.j) ? list.j : (list.j && list.j.items) || [];
+      const existing = items
+        .map((x) => x.deploy || x)
+        .find((d) => ((d.commit || {}).id || '') === sha && !['deactivated', 'canceled', 'build_failed', 'update_failed'].includes(d.status || ''));
+      if (existing) {
+        depId = existing.id;
+        console.log(`  Render 已有该提交的部署 ${depId}（${existing.status}，trigger=${existing.trigger || 'auto'}），直接等待…`);
+      } else {
+        const created = await renderApi(renderKeyVal, 'POST', `/services/${SERVICE_ID}/deploys`, { clearCache: 'do_not_clear' });
+        if (!created.ok) fail(`触发 Render 部署失败（HTTP ${created.status}）：${JSON.stringify(created.j)}`);
+        const dep = created.j && (created.j.deploy || created.j);
+        depId = (dep && dep.id) || '';
+        if (!depId) fail('触发 Render 部署未返回部署 ID：' + JSON.stringify(created.j));
+        console.log(`  已触发部署 ${depId}（${dep.status || 'created'}，trigger=${dep.trigger || 'api'}）`);
+      }
+    } catch (e) {
+      fail('调用 Render API 失败：' + redact(e && e.message ? e.message : e));
+    }
+
     let lastNote = '';
     let live = false;
     while (Date.now() < deadline) {
       try {
-        const res = await fetch(`https://api.render.com/v1/services/${SERVICE_ID}/deploys?limit=8`, {
-          headers: { Authorization: `Bearer ${renderKey}`, Accept: 'application/json' },
-          signal: AbortSignal.timeout(20000),
-        });
-        if (res.ok) {
-          const j = await res.json();
-          const items = Array.isArray(j) ? j : j.items || [];
-          const deploys = items.map((x) => x.deploy || x);
-          const dep = deploys.find((d) => ((d.commit || {}).id || '') === sha);
-          if (dep) {
-            const st = dep.status || '';
-            if (st !== lastNote) { console.log(`  部署 ${dep.id}：${st}（${dep.trigger || 'auto'}）`); lastNote = st; }
-            if (st === 'live') {
-              console.log('  部署已 live，开始线上验收…');
-              live = true;
-              break;
-            }
-            if (['build_failed', 'update_failed', 'canceled', 'deactivated'].includes(st)) {
-              fail(`Render 部署失败（${dep.id} 状态 ${st}）。请到 Render 控制台 → 服务 → Events / Logs 查看原因。`);
-            }
-          } else if (!lastNote) {
-            console.log('  Render 尚未创建对应部署记录，继续等待…');
-            lastNote = 'waiting';
+        const r = await renderApi(renderKeyVal, 'GET', `/services/${SERVICE_ID}/deploys/${depId}`);
+        if (r.ok) {
+          const dep = (r.j && r.j.deploy) || r.j || {};
+          const st = dep.status || '';
+          if (st !== lastNote) {
+            const c = dep.commit || {};
+            console.log(`  部署 ${depId}：${st}（commit ${String(c.id || '').slice(0, 7) || '?'} · trigger=${dep.trigger || 'api'}）`);
+            lastNote = st;
           }
-        } else if (res.status === 401 || res.status === 403) {
-          fail('RENDER_API_KEY 无效或无权限（HTTP ' + res.status + '），请检查后重试，或去掉该环境变量改为仅轮询 /health。');
+          if (st === 'live') { live = true; break; }
+          if (['build_failed', 'update_failed', 'canceled', 'deactivated'].includes(st)) {
+            fail(`Render 部署失败（${depId} 状态 ${st}）。请到 Render 控制台 → 服务 → Events / Logs 查看原因。`);
+          }
         }
       } catch (e) {
         console.log('  查询 Render 部署状态出错（重试中）：' + redact(e && e.message ? e.message : e));
@@ -189,10 +230,11 @@ async function verifyOnline(sha, pkg) {
     if (!live) {
       const h = await fetchHealth();
       printHealth(h);
-      fail(`未在 ${TIMEOUT}s 内确认提交 ${short} 部署 live；推送已成功，请到 Render 控制台查看部署进度，稍后用 /health 复核。`);
+      fail(`未在 ${TIMEOUT}s 内确认部署 ${depId} 变为 live；推送与部署触发已成功，请到 Render 控制台查看部署进度，稍后用 /health 复核。`);
     }
+    console.log('  部署已 live，开始线上验收…');
   } else {
-    console.log('\n[6/6] 线上健康检查（未设置 RENDER_API_KEY，仅轮询 /health）…');
+    console.log('\n[6/6] 线上健康检查（未找到 Render API Key，仅轮询 /health）…');
     let h = await fetchHealth();
     if (!h.ok || String(h.j.version) !== String(pkg.version)) {
       while (Date.now() < deadline) {
@@ -207,9 +249,9 @@ async function verifyOnline(sha, pkg) {
     }
     console.log(`  线上版本与 package.json 一致（${pkg.version}）。`);
     console.log('  提示：若本次未升版本号，/health 无法区分新旧进程（Render 通常 30–60 秒完成切换）。');
-    console.log('        需要精确等待部署完成时，带 RENDER_API_KEY=... 重跑本脚本，或到 Render 控制台 → Events 查看。');
+    console.log('        需要精确等待部署完成时，设置 RENDER_API_KEY，或到 Render 控制台 → Events 查看。');
   }
-  const h2 = renderKey ? await fetchHealth() : null;
+  const h2 = renderKeyVal ? await fetchHealth() : null;
   if (h2 && (!h2.ok || String(h2.j.version) !== String(pkg.version))) {
     printHealth(h2);
     fail(`部署已 live，但 /health 返回异常或版本不是 ${pkg.version}，请人工复核。`);
@@ -267,7 +309,12 @@ async function main() {
   if (remote === head) {
     console.log(`  本地与 origin/main 一致（${head.slice(0, 7)}），没有需要推送的提交。`);
     if (NO_WAIT) process.exit(0);
-    await verifyOnline(head, pkg);
+    const h = await fetchHealth();
+    printHealth(h);
+    if (!h.ok || String(h.j.version) !== String(pkg.version)) {
+      fail(`线上 /health 异常或版本不是 ${pkg.version}；可到 Render 控制台 → Manual Deploy 触发重新部署。`);
+    }
+    console.log(`  线上版本与 package.json 一致（${pkg.version}），无需部署。`);
     return;
   }
   const anc = git(['merge-base', '--is-ancestor', remote, head]);
@@ -276,7 +323,7 @@ async function main() {
   }
   console.log(`  远端 ${remote.slice(0, 7)} 是本地 ${head.slice(0, 7)} 的祖先，可快进推送。`);
 
-  console.log('\n[5/6] 推送到 origin main（将触发 Render 自动部署）…');
+  console.log('\n[5/6] 推送到 origin main（并将触发 Render 部署）…');
   const pushRes = withGitAuth((env) => git(['push', 'origin', 'main'], { env, stdio: 'inherit' }));
   if (pushRes.status !== 0) {
     fail('git push 失败。若为鉴权失败，请带临时 PAT 重试：GH_PUSH_TOKEN=github_pat_xxx npm run ship -- -m "提交说明"（凭据不落盘、不写入 git 配置）。');
